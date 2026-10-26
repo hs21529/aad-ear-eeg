@@ -218,3 +218,27 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# ==========================
+# AAD Ear-EEG project
+# ==========================
+
+# Research data — keep locally, never push to GitHub
+data/*
+!data/README.md
+
+# Neural-network checkpoints / model weights
+checkpoints/
+*.pt
+*.pth
+*.ckpt
+
+# Temporary experiment caches
+results/cache/
+
+# Windows-generated files
+Thumbs.db
+Desktop.ini
+
+# VS Code local settings
+.vscode/
