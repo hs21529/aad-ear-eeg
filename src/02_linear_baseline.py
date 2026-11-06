@@ -174,6 +174,81 @@ def train_linear_decoder(training_eeg_matrix, training_attended_envelope):
 
     return decoder_weights
 
+def evaluate_fold(prepared_trials, test_trial_index, fs, decision_window_seconds=60):
+    n_trials = len(prepared_trials)
+
+    #Use every trial except held-out test trial for training
+    training_trial_indices = [trial_index for trial_index in range (n_trials) if trial_index != test_trial_index]
+
+    #Combine lagged EEG matrices from all training trials
+    training_eeg_matrix = np.vstack([prepared_trials[trial_index][0] for trial_index in training_trial_indices])
+
+    #Store attended speech envelope from each training trial
+    training_attended_envelopes = []
+
+    for trial_index in training_trial_indices: 
+        trial_envelopes = prepared_trials[trial_index][1]
+        attended_column = prepared_trials[trial_index][2]
+        attended_envelope = trial_envelopes[:, attended_column]
+        training_attended_envelopes.append(attended_envelope)
+
+    #Combine attended envelopes from all training trials into one vector
+    training_attended_envelope = np.concatenate(training_attended_envelopes)
+
+    #Train decoder using all non_test trials
+    decoder_weights= train_linear_decoder(training_eeg_matrix, training_attended_envelope)
+
+    #Get completely held-out test trial
+    test_eeg_matrix = prepared_trials[test_trial_index][0]
+
+    test_speech_envelopes = prepared_trials[test_trial_index][1]
+
+    true_attended_column = prepared_trials[test_trial_index][2]
+
+    #Reconstruct speech envelope from held-out EEG
+    reconstructed_envelope = (test_eeg_matrix @ decoder_weights)
+
+    #Convert decision window length from seconds to samples
+    samples_per_window = int(decision_window_seconds * fs)
+
+    n_decision_windows = (len(reconstructed_envelope) // samples_per_window)
+
+    #Store whether each decision was correct
+    correct_predictions = []
+
+    for window_index in range(n_decision_windows):
+        window_start = (window_index * samples_per_window)
+        window_end = (window_start + samples_per_window)
+
+        #Get reconstructed envelope for this decision window
+        reconstructed_window = reconstructed_envelope[window_start:window_end]
+
+        #Get actual speech envelope from speaker 1 
+        speaker_1_window = test_speech_envelopes[window_start:window_end, 0]
+
+        #Get actual speech envelope from speaker 2
+        speaker_2_window = test_speech_envelopes[window_start:window_end, 1]
+
+        #Calculate Pearson correlation of reconstructed speech envelope with both competing speakers
+        speaker_1_correlation = np.corrcoef(reconstructed_window, speaker_1_window)[0,1]
+        speaker_2_correlation = np.corrcoef(reconstructed_window, speaker_2_window)[0, 1]
+
+        #Predict whichever speaker has the higher correlation
+        if speaker_1_correlation > speaker_2_correlation:
+            predicted_attended_column = 0
+        else: 
+            predicted_attended_column = 1
+
+        #Store whether this decision was correct
+        prediction_correct = (predicted_attended_column == true_attended_column)
+
+        correct_predictions.append(prediction_correct)
+
+    #Calculate accuracy for this held-out trial
+    fold_accuracy = np.mean(correct_predictions)
+
+    return(fold_accuracy, correct_predictions)
+
 project_root = Path(__file__).resolve().parents[1]
 
 #Start with Subject 1 only
@@ -246,159 +321,28 @@ print("All Subject 1 trials prepared successfully")
 
 print()
 
-#Six-fold leave-one-trial-out cross validation
-#Start with one fold (trials 1-5 for training, trial 6 for testing)
-test_trial_index = 5
+#Run all six leave-one-trial-out folds for Subject 1
+fold_accuracies = []
+all_correct_predictions = []
 
-training_trial_indices = [
-    i for i in range(n_trials)
-    if i != test_trial_index
-]
+for test_trial_index in range(n_trials):
+    fold_accuracy, correct_predictions = evaluate_fold(prepared_trials, test_trial_index, fs, decision_window_seconds=60)
 
-print("Training trials: ", [i + 1 for i in training_trial_indices])
-print("Test trial: ", test_trial_index + 1)
+    fold_accuracies.append(fold_accuracy)
 
-#Combine lagged EEG matrices from all training trials
-training_eeg_matrix = np.vstack(
-    [
-        prepared_trials[trial_index][0] for trial_index in training_trial_indices
-    ]
+    all_correct_predictions.extend(correct_predictions)
+
+    print("Held-out Trial", test_trial_index + 1, "60-second AAD accuracy:", round(fold_accuracy * 100, 2), "%")
+
+#Calculate Subject 1 accuracy across all six held-out trials
+subject_accuracy = np.mean(
+    all_correct_predictions
 )
 
-print(
-    "Training EEG matrix shape:",
-    training_eeg_matrix.shape
-)
-
-#Store attended speech envelope from each training trial
-training_attended_envelopes = []
-
-for trial_index in training_trial_indices:
-    #Get the two competing speech envelopes for this trial
-    trial_envelopes = prepared_trials[trial_index][1]
-    #Get which envelope column (0 or 1) was attended during this trial
-    attended_column = prepared_trials[trial_index][2]
-    #Take all speech envelope time points from the attended speaker
-    attended_envelope = trial_envelopes[:, attended_column]
-
-    training_attended_envelopes.append(attended_envelope)
-
-#Combine attended envelopes from all training trials into one vector
-training_attended_envelope = np.concatenate(training_attended_envelopes)
-
-print("Training attended envelope shape:", training_attended_envelope.shape)
-
 print()
 
-#Check that every EEG training row has one matching speech-envelope target
-assert (training_eeg_matrix.shape[0] == training_attended_envelope.shape[0])
-#Check that training data contain no NaN values
-assert not np.isnan(training_eeg_matrix).any()
-assert not np.isnan(training_attended_envelope).any()
+print("Subject", subject_number, "overall 60-second AAD accuracy:", round(subject_accuracy * 100, 2), "%")
 
-print("Training data checks passed")
+print("Correct decisions:", sum(all_correct_predictions), "out of", len(all_correct_predictions))
 
-print()
-
-#Train linear decoder using trials 1-5
-decoder_weights = train_linear_decoder(training_eeg_matrix, training_attended_envelope)
-print("Decoder weights shape:", decoder_weights.shape)
-
-#12 channels x 9 lags = 108 decoder weights
-assert decoder_weights.shape == (108,)
-#Check training didn't produce invalid values
-assert not np.isnan(decoder_weights).any()
-
-#Get completely held-out test trial 6
-test_eeg_matrix = prepared_trials[test_trial_index][0] #Trial 6 lagged EEG matrix
-test_speech_envelopes = prepared_trials[test_trial_index][1] #Trial 6's two actual competing speech envelopes
-true_attended_column = prepared_trials[test_trial_index][2] #Which of those two speakers Subject 1 was actually attending
-
-print()
-
-print("Test EEG matrix shape:", test_eeg_matrix.shape)
-print("Test speech envelope shape:", test_speech_envelopes.shape)
-print("Test attended speaker:", true_attended_column + 1)
-
-#Check expected test data dimensions
-assert test_eeg_matrix.shape == (12000, 108)
-assert test_speech_envelopes.shape == (12000, 2)
-assert true_attended_column in [0, 1]
-print("Trial 6 data dimensions check passed")
-
-print()
-
-#Use trained deocder to reconstruct speech envelope from held-out EEG
-reconstructed_envelope = (test_eeg_matrix @ decoder_weights)
-print("Reconstructed envelope shape:", reconstructed_envelope.shape)
-
-#There should be one reconstructed speech_envelope value for every EEG time point
-assert reconstructed_envelope.shape == (12000,)
-assert not np.isnan(reconstructed_envelope).any()
-
-print("Held-out trial 6 speech envelope reconstructed successfully")
-
-print()
-
-#Use 60-second decision windows for Ear-SAAD baseline reproduction
-decision_window_seconds = 60
-
-#@ 20 Hz, each 60-second window contains 1200 samples
-samples_per_window = int(decision_window_seconds * fs)
-
-#A 10-minute trial contains ten 60-second windows
-n_decision_windows = (len(reconstructed_envelope) // samples_per_window)
-
-print("Samples per decision window:", samples_per_window)
-print("Number of decision windows:", n_decision_windows)
-
-assert samples_per_window == 1200
-assert n_decision_windows == 10
-
-window_predictions = []
-
-for window_index in range(n_decision_windows):
-    #Find start and end sample of this 60-second window
-    window_start = (window_index * samples_per_window)
-    window_end = (window_start + samples_per_window)
-
-    #Get reconstructed speech envelope for this window
-    reconstructed_window = reconstructed_envelope[window_start:window_end]
-
-    #Get actual speech envelope from speaker 1
-    speaker_1_window = test_speech_envelopes[window_start:window_end, 0]
-
-    #Get actual speech envelope from speaker 2 
-    speaker_2_window = test_speech_envelopes[window_start:window_end, 1]
-
-    #Calculate Pearson correlation between reconstructed envelope and each competing speech envelope
-    speaker_1_correlation = np.corrcoef(reconstructed_window, speaker_1_window)[0, 1]
-    speaker_2_correlation = np.corrcoef(reconstructed_window, speaker_2_window)[0, 1]
-
-    #Check both correlations are valid numbers
-    assert np.isfinite(speaker_1_correlation)
-    assert np.isfinite(speaker_2_correlation)
-
-    #Predict whichever speaker has the higher correlation
-    if speaker_1_correlation > speaker_2_correlation:
-        predicted_attended_column = 0
-    else: 
-        predicted_attended_column = 1
-
-    window_predictions.append(predicted_attended_column)
-
-    print(f"Window {window_index + 1} | Speaker 1 correlation: {round(speaker_1_correlation, 4)} | Speaker 2 correlation: {round(speaker_2_correlation, 4)} | Predicted speaker: {predicted_attended_column + 1} | Correct: {predicted_attended_column == true_attended_column}")
-
-#Check which window predictions matched true attended speaker
-correct_predictions = [prediction == true_attended_column for prediction in window_predictions]
-
-#Calculate proportion of correctly classified decision windows
-fold_accuracy = np.mean(correct_predictions)
-
-print()
-
-print("Correct decisions:", sum(correct_predictions), "out of", n_decision_windows)
-
-print("Held-out trial", test_trial_index + 1, "60-second AAD accuracy:", round(fold_accuracy * 100, 2), "%")
-
-
+assert len(all_correct_predictions) == 60
