@@ -249,100 +249,62 @@ def evaluate_fold(prepared_trials, test_trial_index, fs, decision_window_seconds
 
     return(fold_accuracy, correct_predictions)
 
+#Run all six leave-one-trial-out folds for one participant
+def evaluate_subject(project_root, subject_number, selected_channel_names, decision_window_seconds = 60):
+    #Load this participant's data
+    subject_data = load_subject(project_root, subject_number)
+
+    fs = subject_data["fs"]
+    n_trials = len(subject_data["eegTrials"])
+
+    assert fs == 20
+    assert n_trials ==6
+
+    #Prepare all six trials
+    prepared_trials = []
+
+    for trial_index in range(n_trials):
+        X_trial, envelopes_trial, attended_column, lags = prepare_trial(subject_data, trial_index, selected_channel_names = selected_channel_names)
+
+        prepared_trials.append((X_trial, envelopes_trial, attended_column))
+
+    #Store results across all six held-out trials
+    fold_accuracies = []
+    all_correct_predictions = []
+
+    for test_trial_index in range(n_trials):
+        fold_accuracy, correct_predictions = evaluate_fold(prepared_trials, test_trial_index, fs, decision_window_seconds = decision_window_seconds)
+
+        fold_accuracies.append(fold_accuracy)
+
+        all_correct_predictions.extend(correct_predictions)
+
+    #At 60 second windows, 6 trials x 10 decision windows per trial = 60 decisions
+    assert len(all_correct_predictions) == 60
+    
+    #Calculate accuracy across all six folds
+    subject_accuracy = np.mean(all_correct_predictions)
+
+    return (subject_accuracy, fold_accuracies, all_correct_predictions)
+
 project_root = Path(__file__).resolve().parents[1]
 
-#Start with Subject 1 only
-subject_number = 1
+#Run full 12 channel in-ear baseline for all 15 Ear-SAAD participants
+subject_accuracies = []
 
-#Load Subject 1 using reusable subject loader
-subject_data = load_subject(
-    project_root,
-    subject_number
-)
+for subject_number in range(1, 16):
+    subject_accuracy, fold_accuracies, correct_predictions = evaluate_subject(project_root, subject_number, selected_channel_names=IN_EAR_NAMES, decision_window_seconds=60)
 
-#Store sampling rate for later decoder evaluation
-fs = subject_data["fs"]
+    subject_accuracies.append(subject_accuracy)
 
-#Get number of trials directly from dataset instead of hard-coding 6
-n_trials = len(
-    subject_data["eegTrials"]
-)
-
-print("Subject:", subject_number)
-print("Sampling rate:", fs)
-print("Number of trials:", n_trials)
+    print("Subject", subject_number, "60-second AAD accuracy: ", round(subject_accuracy * 100, 2), "%")
 
 print()
 
-#Prepare all trials for Subject 1
-prepared_trials = []
+#Calculate mean accuracy across all 15 participants
+group_accuracy = np.mean(subject_accuracies)
+print("Mean 12-channel in-ear 60-second AAD accuracy:", round(group_accuracy * 100, 2), "%")
 
-for trial_index in range(n_trials):
+print("Ear-SAAD published in-ear accuracy: 61.11%")
 
-    X_trial, envelopes_trial, attended_column, lags = prepare_trial(
-        subject_data,
-        trial_index,
-        selected_channel_names=IN_EAR_NAMES
-    )
-
-    #Store the information needed later for training/testing
-    prepared_trials.append(
-        (
-            X_trial,
-            envelopes_trial,
-            attended_column
-        )
-    )
-
-    print(
-        "Trial",
-        trial_index + 1,
-        "| X:",
-        X_trial.shape,
-        "| envelopes:",
-        envelopes_trial.shape,
-        "| attended column:",
-        attended_column
-    )
-
-print()
-
-#Check expected Ear-SAAD in-ear decoder dimensions
-#20 Hz + 0-400 ms lags --> 9 lags
-#12 in-ear channels x 9 lags --> 108 EEG features
-assert len(lags) == 9
-
-for X_trial, envelopes_trial, attended_column in prepared_trials:
-    assert X_trial.shape == (12000, 108)
-    assert envelopes_trial.shape == (12000, 2)
-    assert attended_column in [0, 1]
-
-print("All Subject 1 trials prepared successfully")
-
-print()
-
-#Run all six leave-one-trial-out folds for Subject 1
-fold_accuracies = []
-all_correct_predictions = []
-
-for test_trial_index in range(n_trials):
-    fold_accuracy, correct_predictions = evaluate_fold(prepared_trials, test_trial_index, fs, decision_window_seconds=60)
-
-    fold_accuracies.append(fold_accuracy)
-
-    all_correct_predictions.extend(correct_predictions)
-
-    print("Held-out Trial", test_trial_index + 1, "60-second AAD accuracy:", round(fold_accuracy * 100, 2), "%")
-
-#Calculate Subject 1 accuracy across all six held-out trials
-subject_accuracy = np.mean(
-    all_correct_predictions
-)
-
-print()
-
-print("Subject", subject_number, "overall 60-second AAD accuracy:", round(subject_accuracy * 100, 2), "%")
-
-print("Correct decisions:", sum(all_correct_predictions), "out of", len(all_correct_predictions))
-
-assert len(all_correct_predictions) == 60
+print("Difference from published result:", round(group_accuracy * 100 - 61.11, 2), "percentage points")
