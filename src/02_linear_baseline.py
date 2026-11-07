@@ -1,3 +1,7 @@
+#Reproduces published 12-channel in-ear Ear-SAAD linear AAD baseline using participant-specific leave-one-trial-out cross validation
+#Saves 60-second decoding accuracy results in aad-ear-eeg/results/baseline/in_ear_linear_aad for use as reference baseline in later analyses
+#Note: exact Ledoit-Wolf implementation for Ear-SAAD linear deocder not available; sklearn.covariance.LedoitWolf used instead, yielding 1.78 percentage point deviation from published accuracy
+
 from pathlib import Path
 from scipy.io import loadmat
 import numpy as np
