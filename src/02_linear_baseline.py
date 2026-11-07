@@ -1,6 +1,7 @@
 from pathlib import Path
 from scipy.io import loadmat
 import numpy as np
+import pandas as pd
 from sklearn.covariance import LedoitWolf
 
 #Upper case variable name indicates values will be constant
@@ -292,18 +293,52 @@ project_root = Path(__file__).resolve().parents[1]
 #Run full 12 channel in-ear baseline for all 15 Ear-SAAD participants
 subject_accuracies = []
 
+#Store baseline results row for each participant
+baseline_results = []
+
 for subject_number in range(1, 16):
     subject_accuracy, fold_accuracies, correct_predictions = evaluate_subject(project_root, subject_number, selected_channel_names=IN_EAR_NAMES, decision_window_seconds=60)
 
     subject_accuracies.append(subject_accuracy)
 
+    baseline_results.append(
+        {"subject": subject_number,
+        "model": "linear",
+        "montage": "full in ear",
+        "channel_count": len(IN_EAR_NAMES),
+        "decision_window_s": 60,
+        "preprocessing": "published_preprocessed",
+        "correct_decisions": sum(correct_predictions),
+        "total_decisions": len(correct_predictions),
+        "accuracy": subject_accuracy
+        }
+    )
+
     print("Subject", subject_number, "60-second AAD accuracy: ", round(subject_accuracy * 100, 2), "%")
+
+baseline_results_df = pd.DataFrame(baseline_results)
+
+#Set path for saved baseline results
+baseline_results_path = (project_root/"results"/"baseline"/"in_ear_linear_aad.csv")
+
+#Create folder if it does not already exist
+baseline_results_path.parent.mkdir(
+    parents=True,
+    exist_ok=True
+)
+
+#Save baseline results withou an extra row-number column
+baseline_results_df.to_csv(baseline_results_path, index=False)
+
+print("Baseline results saved to:", baseline_results_path)
 
 print()
 
 #Calculate mean accuracy across all 15 participants
-group_accuracy = np.mean(subject_accuracies)
+group_accuracy = baseline_results_df["accuracy"].mean()
 print("Mean 12-channel in-ear 60-second AAD accuracy:", round(group_accuracy * 100, 2), "%")
+
+print()
 
 print("Ear-SAAD published in-ear accuracy: 61.11%")
 

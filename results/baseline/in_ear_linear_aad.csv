@@ -1,0 +1,16 @@
+subject,model,montage,channel_count,decision_window_s,preprocessing,correct_decisions,total_decisions,accuracy
+1,linear,full in ear,12,60,published_preprocessed,25,60,0.4166666666666667
+2,linear,full in ear,12,60,published_preprocessed,37,60,0.6166666666666667
+3,linear,full in ear,12,60,published_preprocessed,35,60,0.5833333333333334
+4,linear,full in ear,12,60,published_preprocessed,49,60,0.8166666666666667
+5,linear,full in ear,12,60,published_preprocessed,39,60,0.65
+6,linear,full in ear,12,60,published_preprocessed,38,60,0.6333333333333333
+7,linear,full in ear,12,60,published_preprocessed,38,60,0.6333333333333333
+8,linear,full in ear,12,60,published_preprocessed,36,60,0.6
+9,linear,full in ear,12,60,published_preprocessed,37,60,0.6166666666666667
+10,linear,full in ear,12,60,published_preprocessed,37,60,0.6166666666666667
+11,linear,full in ear,12,60,published_preprocessed,38,60,0.6333333333333333
+12,linear,full in ear,12,60,published_preprocessed,36,60,0.6
+13,linear,full in ear,12,60,published_preprocessed,46,60,0.7666666666666667
+14,linear,full in ear,12,60,published_preprocessed,36,60,0.6
+15,linear,full in ear,12,60,published_preprocessed,39,60,0.65
