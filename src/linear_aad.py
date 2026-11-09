@@ -159,7 +159,7 @@ def train_linear_decoder(training_eeg_matrix, training_attended_envelope):
     return decoder_weights
 
 #Test one cross validation fold of Ear-SAAD linear stimulus reconstruction decoder 
-def evaluate_fold(prepared_trials, test_trial_index, fs, decision_window_seconds=60):
+def evaluate_fold(prepared_trials, test_trial_index, fs, decision_window_seconds=60, return_margins=False):
     n_trials = len(prepared_trials)
 
     #Use every trial except held-out test trial for training
@@ -200,6 +200,7 @@ def evaluate_fold(prepared_trials, test_trial_index, fs, decision_window_seconds
 
     #Store whether each decision was correct
     correct_predictions = []
+    correlation_margins = []
 
     for window_index in range(n_decision_windows):
         window_start = (window_index * samples_per_window)
@@ -217,12 +218,15 @@ def evaluate_fold(prepared_trials, test_trial_index, fs, decision_window_seconds
         #If reconstructed envelope has no variance, correlation is undefined
         if np.all(reconstructed_window == reconstructed_window[0]):
             prediction_correct = False
+            correlation_margin = np.nan
 
         #Calculate Pearson correlation of reconstructed speech envelope with both competing speakers
         else:
             speaker_1_correlation = np.corrcoef(reconstructed_window, speaker_1_window)[0,1]
             speaker_2_correlation = np.corrcoef(reconstructed_window, speaker_2_window)[0, 1]
 
+            correlation_margin = (speaker_1_correlation - speaker_2_correlation)
+            
             #Predict whichever speaker has the higher correlation
             if speaker_1_correlation > speaker_2_correlation:
                 predicted_attended_column = 0
@@ -233,8 +237,11 @@ def evaluate_fold(prepared_trials, test_trial_index, fs, decision_window_seconds
             prediction_correct = (predicted_attended_column == true_attended_column)
 
         correct_predictions.append(prediction_correct)
+        correlation_margins.append(correlation_margin)
 
     #Calculate accuracy for this held-out trial
     fold_accuracy = np.mean(correct_predictions)
 
-    return(fold_accuracy, correct_predictions)
+    if return_margins:
+        return (fold_accuracy, correct_predictions, correlation_margins)
+    return fold_accuracy, correct_predictions
