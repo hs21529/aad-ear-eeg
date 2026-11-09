@@ -256,80 +256,200 @@ def run_greedy_selection(subject_data, development_trial_indices, decision_windo
 
     return selection_history
 
-if __name__ == "__main__":
-    #Test nested inner CV for Subject 1, outer fold 1
-    subject_number = 1
+#Evaluate one already-selected electrode configuration on the untouched outer trial
+#The decoder is trained on all five development trials and tested once on the outer trial
+def evaluate_outer_fold(subject_data, outer_test_trial_index, selected_channel_names, decision_window_seconds=60):
+    fs = subject_data["fs"]
+
+    prepared_trials = []
+
+    #Prepare all six trials using the already-selected configuration
+    for trial_index in range(N_TRIALS):
+        (X_trial, envelopes_trial, attended_column, lags) = prepare_trial(subject_data, trial_index, selected_channel_names)
+
+        prepared_trials.append((X_trial, envelopes_trial, attended_column))
+
+    #evaluate_fold trains on every trial except outer_test_trial_index, then evaluates only on the untouched outer trial
+    outer_accuracy, outer_correct_predictions = evaluate_fold(prepared_trials, outer_test_trial_index, fs, decision_window_seconds=decision_window_seconds)
+
+    #One 10-minute trial / 60-second windows = 10 outer-test decisions
+    if decision_window_seconds == 60:
+        assert len(outer_correct_predictions) == 10
+
+    return outer_accuracy, outer_correct_predictions
+
+#Run the complete nested-CV procedure across all six outer folds for one subject
+def run_subject_nested_cv(subject_number, target_channel_counts=(2, 4, 6, 8, 12)):
     subject_data = load_subject(subject_number)
 
-    #Python index 0 = Trial 1
-    outer_test_trial_index = 0
+    #Store detailed results from every outer fold
+    outer_fold_results= []
 
-    #Use every trial except untouched outer test trial as development data
-    development_trial_indices = [trial_index for trial_index in range(N_TRIALS) if trial_index != outer_test_trial_index]
+    #Combine outer-test correct/incorrect decisions across folds
+    outer_predictions_by_size = {n_channels: [] for n_channels in target_channel_counts}
 
-    print("Outer test trial:", outer_test_trial_index + 1)
+    #Record folds where electrode selections ended in a tie
+    tied_outer_folds_by_size = {n_channels: [] for n_channels in target_channel_counts}
 
-    print("Development trials:", [trial_index + 1 for trial_index in development_trial_indices])
-
-    selection_history = run_greedy_selection(subject_data, development_trial_indices, decision_window_seconds=30)
-
-    print()
-    print("GREEDY SELECTION")
-
-    for n_channels in range(2, len(IN_EAR_NAMES) + 1):
-        result = selection_history[n_channels]
+    #Each of the six trials becomes the completely untouched outer test trial once
+    for outer_test_trial_index in range(N_TRIALS):
+        development_trial_indices = [trial_index for trial_index in range(N_TRIALS) if trial_index != outer_test_trial_index]
 
         print()
-        print(n_channels, "channels ->", round(result["best_accuracy"] * 100, 2), "%")
+        print("=" * 70)
+        print("SUBJECT", subject_number, "| OUTER FOLD", outer_test_trial_index + 1)
+        print("Untouched outer test trial:", outer_test_trial_index + 1)
+        print("Development trials:", [trial_index + 1 for trial_index in development_trial_indices])
+        print("=" * 70)
 
-        for configuration in result["best_configurations"]:
-            print("   ", configuration)
+        #Electrode selection uses only the five development trials
+        selection_history = run_greedy_selection(subject_data, development_trial_indices, decision_window_seconds = 30)
 
-    # print()
-    # print("Prediction-vector comparison:")
+        fold_result = {"outer_test_trial": outer_test_trial_index, "development_trial_indices": development_trial_indices, "selection_history": selection_history, "target_results": {}}
 
-    # for configuration, predictions in best_three_prediction_vectors:
-    #     compare_config_predictions("Best 2-channel", best_pair_predictions, "3-channel " + str(configuration), predictions)
+        print()
+        print("OUTER-TEST EVALUATION")
+        print("60-s windows untouched trial", outer_test_trial_index + 1)
 
-    # compare_config_predictions("Best 2-channel", best_pair_predictions, "Best 4-channel", best_four_predictions)
+        for n_channels in target_channel_counts:
+            selected_configurations = (selection_history[n_channels]["best_configurations"])
 
-    # print()
-    # print("Correlation-margin comparison:")
+            print()
+            print(n_channels, "channels")
 
-    # best_pair_margins = get_inner_cv_margins(
-    #     subject_data,
-    #     development_trial_indices,
-    #     best_pairs[0],
-    #     decision_window_seconds=30
-    # )
+            #Don't use outer-test performance to break an inner-CV tie
+            if len(selected_configurations) > 1:
+                tied_outer_folds_by_size[n_channels].append(outer_test_trial_index)
 
-    # for configuration in best_three_configurations:
-    #     three_channel_margins = get_inner_cv_margins(
-    #         subject_data,
-    #         development_trial_indices,
-    #         configuration,
-    #         decision_window_seconds=30
-    #     )
+                fold_result["target_results"][n_channels] = {"status": "unresolved_inner_cv_tie", "selected_configurations": selected_configurations}
 
-    #     compare_margin_vectors(
-    #         "Best 2-channel",
-    #         best_pair_margins,
-    #         "3-channel " + str(configuration),
-    #         three_channel_margins
-    #     )
+                print("Inner-CV tie:", len(selected_configurations), "configurations remain")
 
-    # best_four_margins = get_inner_cv_margins(
-    #     subject_data,
-    #     development_trial_indices,
-    #     best_four_configurations[0],
-    #     decision_window_seconds=30
-    # )
+                for configuration in selected_configurations:
+                    print("   tied configuration:", configuration)
 
-    # compare_margin_vectors(
-    #     "Best 2-channel",
-    #     best_pair_margins,
-    #     "Best 4-channel",
-    #     best_four_margins
-    # )
+                print("   Outer test skipped for this montage size until tie handling is finalized")
+
+                continue
+
+            #Exactly one montage survived selection
+            selected_configuration = selected_configurations[0]
+
+            (outer_accuracy, outer_correct_predictions) = evaluate_outer_fold(subject_data, outer_test_trial_index, selected_configuration, decision_window_seconds = 60)
+
+            #Each 10-minute outer trial produces ten 60-second decisions
+            assert len(outer_correct_predictions) == 10
+
+            #Add this fold's 10 outer-test decisions to the subject-level pool
+            outer_predictions_by_size[n_channels].extend(outer_correct_predictions)
+
+            #Store detailed information about this specific outer fold
+            fold_result["target_results"][n_channels] = {
+                "status": "evaluated",
+                "selected_configuration": selected_configuration,
+                "outer_accuracy": outer_accuracy,
+                "outer_correct_predictions": outer_correct_predictions
+            }
+
+            print("   selected configuration:", selected_configuration)
+
+            print("   60-s OUTER-TEST accuracy:", round(outer_accuracy * 100, 2), "%")
+
+        outer_fold_results.append(fold_result)
+
+    #Combine the six untouched outer trials into one subject-level accuracy
+    subject_nested_accuracies = {}
+
+    for n_channels in target_channel_counts:
+        tied_folds = tied_outer_folds_by_size[n_channels]
+
+        if len(tied_folds) > 0:
+            subject_nested_accuracies[n_channels] = None
+        else:
+            combined_predictions = (outer_predictions_by_size[n_channels])
+
+            #6 outer trials × 10 decisions/trial = 60 unbiased decisions
+            assert len(combined_predictions) == 60
+
+            subject_nested_accuracies[n_channels] = float(np.mean(combined_predictions))
+
+    return (outer_fold_results, outer_predictions_by_size, subject_nested_accuracies, tied_outer_folds_by_size)
+
+if __name__ == "__main__":
+
+    subject_number = 1
+
+    target_channel_counts = [
+        2,
+        4,
+        6,
+        8,
+        12
+    ]
+
+    (
+        outer_fold_results,
+        outer_predictions_by_size,
+        subject_nested_accuracies,
+        tied_outer_folds_by_size
+    ) = run_subject_nested_cv(
+        subject_number,
+        target_channel_counts=target_channel_counts
+    )
+
+    print()
+    print("=" * 70)
+    print(
+        "SUBJECT",
+        subject_number,
+        "FINAL NESTED-CV SUMMARY"
+    )
+    print("=" * 70)
+
+    print(
+        "Each reported accuracy combines the untouched outer-test "
+        "decisions from all six outer folds."
+    )
+
+    print(
+        "60-second decision windows | maximum 60 decisions per montage size"
+    )
+
+    for n_channels in target_channel_counts:
+
+        accuracy = subject_nested_accuracies[n_channels]
+
+        print()
+        print(n_channels, "channels")
+
+        if accuracy is None:
+            tied_folds = [
+                trial_index + 1
+                for trial_index
+                in tied_outer_folds_by_size[n_channels]
+            ]
+
+            print(
+                "   Final nested-CV accuracy not yet calculated"
+            )
+
+            print(
+                "   Unresolved inner-CV tie in outer fold(s):",
+                tied_folds
+            )
+
+        else:
+            print(
+                "   Subject-level nested-CV accuracy:",
+                round(accuracy * 100, 2),
+                "%"
+            )
+
+            print(
+                "   Number of unbiased outer-test decisions:",
+                len(
+                    outer_predictions_by_size[n_channels]
+                )
+            )
 
         
