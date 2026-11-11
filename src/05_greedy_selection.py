@@ -21,6 +21,7 @@ def score_candidate_inner_cv(subject_data, development_trial_indices, selected_c
     assert len(development_trial_indices) == 5
 
     prepared_trials = []
+    
 
     #Prepare SAME candidate electrode configuration on each of the five development rtials
     for trial_index in development_trial_indices:
@@ -29,20 +30,32 @@ def score_candidate_inner_cv(subject_data, development_trial_indices, selected_c
         prepared_trials.append((X_trial, envelopes_trial, attended_column))
 
     all_correct_predictions = []
+    all_correlation_margins = []
 
     #Evaluate SAME candidate configuration five times; each development trial becomes inner validation trial once
     for inner_test_index in range(len(prepared_trials)):
-        (fold_accuracy, correct_predictions) = evaluate_fold(prepared_trials, inner_test_index, fs, decision_window_seconds = decision_window_seconds)
+        (fold_accuracy, correct_predictions, correlation_margins) = evaluate_fold(prepared_trials, inner_test_index, fs, decision_window_seconds = decision_window_seconds, return_margins = True)
 
         all_correct_predictions.extend(correct_predictions)
+        all_correlation_margins.extend(correlation_margins)
 
     #Combine all inner-validation decisions into one score for this candidate configuration
     candidate_accuracy = np.mean(all_correct_predictions)
 
+    #Convert correlation margins to array for calculation
+    correlation_margins_array = np.array(all_correlation_margins, dtype =float)
+
+    #A NaN margin means the reconstructed envelope had no variance, so that window provided no evidence favoring either speaker 
+    correlation_margins_array = np.nan_to_num(correlation_margins_array, nan=0.0)
+
+    #Average attended-minus-unattended correlation separation across all 100 held-out inner validation windows
+    candidate_mean_margin = np.mean(correlation_margins_array)
+
     if decision_window_seconds == 30:
         assert len(all_correct_predictions) == 100
+        assert len(all_correlation_margins) == 100
 
-    return candidate_accuracy, all_correct_predictions
+    return (candidate_accuracy, all_correct_predictions, candidate_mean_margin)
 
 #Evaluate every possible 2-electrode starting pair using the same inner CV
 #Return pair with highest development-set accuracy
@@ -61,9 +74,9 @@ def select_best_starting_pair(subject_data, development_trial_indices, decision_
         #Convert tuple returned by combinations() into channel-name list expected by decoder
         candidate_pair = list(candidate_pair)
 
-        candidate_accuracy, correct_predictions = score_candidate_inner_cv(subject_data, development_trial_indices, candidate_pair, decision_window_seconds=decision_window_seconds)
+        candidate_accuracy, correct_predictions, candidate_mean_margin = score_candidate_inner_cv(subject_data, development_trial_indices, candidate_pair, decision_window_seconds=decision_window_seconds)
 
-        candidate_results.append({"channels":candidate_pair, "accuracy": candidate_accuracy, "correct_predictions": correct_predictions})
+        candidate_results.append({"channels":candidate_pair, "accuracy": candidate_accuracy, "correct_predictions": correct_predictions, "mean_correlation_margin": candidate_mean_margin})
 
         print("Pair", pair_index + 1, "of", len(candidate_pairs), candidate_pair, "->", round(candidate_accuracy * 100, 2), "%")
 
@@ -101,9 +114,9 @@ def select_best_next_electrode(subject_data, development_trial_indices, selected
     candidate_results = []
 
     for candidate_index, candidate_config in enumerate(candidate_configurations):
-        candidate_accuracy, correct_predictions = score_candidate_inner_cv(subject_data, development_trial_indices, candidate_config, decision_window_seconds=decision_window_seconds)
+        candidate_accuracy, correct_predictions, candidate_mean_margin = score_candidate_inner_cv(subject_data, development_trial_indices, candidate_config, decision_window_seconds=decision_window_seconds)
 
-        candidate_results.append({"channels": candidate_config, "accuracy": candidate_accuracy, "correct_predictions": correct_predictions})
+        candidate_results.append({"channels": candidate_config, "accuracy": candidate_accuracy, "correct_predictions": correct_predictions, "mean_correlation_margin": candidate_mean_margin})
 
         print("Candidate", candidate_index + 1, "of", len(candidate_configurations), candidate_config, "->", round(candidate_accuracy * 100, 2), "%")
 
@@ -313,27 +326,119 @@ def run_subject_nested_cv(subject_number, target_channel_counts=(2, 4, 6, 8, 12)
 
         for n_channels in target_channel_counts:
             selected_configurations = (selection_history[n_channels]["best_configurations"])
+            candidate_results = (selection_history[n_channels]["candidate_results"])
 
             print()
             print(n_channels, "channels")
 
-            #Don't use outer-test performance to break an inner-CV tie
+            #If multiple configurations have the same best inner-CV accuracy,
+            #resolve the target-size tie using mean attended-minus-unattended
+            #correlation margin from the same held-out inner-validation windows
             if len(selected_configurations) > 1:
-                tied_outer_folds_by_size[n_channels].append(outer_test_trial_index)
 
-                fold_result["target_results"][n_channels] = {"status": "unresolved_inner_cv_tie", "selected_configurations": selected_configurations}
+                candidate_results = (
+                    selection_history[n_channels]["candidate_results"]
+                )
 
-                print("Inner-CV tie:", len(selected_configurations), "configurations remain")
+                tied_results = [
+                    result
+                    for result in candidate_results
+                    if result["channels"] in selected_configurations
+                ]
 
-                for configuration in selected_configurations:
-                    print("   tied configuration:", configuration)
+                print(
+                    "Inner-CV accuracy tie:",
+                    len(selected_configurations),
+                    "configurations remain"
+                )
 
-                print("   Outer test skipped for this montage size until tie handling is finalized")
+                for result in tied_results:
+                    print(
+                        "   tied configuration:",
+                        result["channels"],
+                        "| mean attended-minus-unattended margin:",
+                        result["mean_correlation_margin"]
+                    )
 
-                continue
+                best_margin = max(
+                    result["mean_correlation_margin"]
+                    for result in tied_results
+                )
 
-            #Exactly one montage survived selection
-            selected_configuration = selected_configurations[0]
+                margin_winners = [
+                    result for result in tied_results if np.isclose(
+                        result["mean_correlation_margin"],
+                        best_margin,
+                        rtol = 1e-9,
+                        atol = 1e-12
+                    )
+                ]
+
+                #Correlation margin successfully resolves the accuracy tie
+                if len(margin_winners) == 1:
+                    selected_configuration = (
+                        margin_winners[0]["channels"]
+                    )
+
+                    print(
+                        "   Accuracy tie resolved by inner-CV correlation margin"
+                    )
+
+                    print(
+                        "   selected configuration:",
+                        selected_configuration
+                    )
+
+                    print(
+                        "   winning mean margin:",
+                        best_margin
+                    )
+
+                else:
+                    #If configurations remain tied even after the inner-CV margin,
+                    #choose one reproducibly without using any outer-test information
+                    remaining_configurations = [
+                        result["channels"]
+                        for result in margin_winners
+                    ]
+
+                    tie_break_seed = (
+                        2026
+                        + subject_number * 1000
+                        + outer_test_trial_index * 100
+                        + n_channels
+                    )
+
+                    rng = np.random.default_rng(
+                        tie_break_seed
+                    )
+
+                    selected_index = rng.integers(
+                        len(remaining_configurations)
+                    )
+
+                    selected_configuration = (
+                        remaining_configurations[selected_index]
+                    )
+
+                    print("   Accuracy and correlation-margin tie remained")
+
+                    print("   Tie resolved using fixed seeded random choice")
+
+                    print(
+                        "   selected configuration:",
+                        selected_configuration
+                    )
+
+                    print(
+                        "   tie-break seed:",
+                        tie_break_seed
+                    )
+            else:
+                #Only one configuration had the highest inner-CV accuracy
+                selected_configuration = (
+                    selected_configurations[0]
+                )
 
             (outer_accuracy, outer_correct_predictions) = evaluate_outer_fold(subject_data, outer_test_trial_index, selected_configuration, decision_window_seconds = 60)
 

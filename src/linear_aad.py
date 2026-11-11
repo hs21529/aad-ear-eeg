@@ -225,7 +225,15 @@ def evaluate_fold(prepared_trials, test_trial_index, fs, decision_window_seconds
             speaker_1_correlation = np.corrcoef(reconstructed_window, speaker_1_window)[0,1]
             speaker_2_correlation = np.corrcoef(reconstructed_window, speaker_2_window)[0, 1]
 
-            correlation_margin = (speaker_1_correlation - speaker_2_correlation)
+            #Measure how much more strongly the reconstruction matches the true attended speaker than the unattended speaker
+            if true_attended_column == 0:
+                attended_correlation = speaker_1_correlation
+                unattended_correlation = speaker_2_correlation
+            else:
+                attended_correlation = speaker_2_correlation
+                unattended_correlation = speaker_1_correlation
+
+            correlation_margin = (attended_correlation - unattended_correlation)
             
             #Predict whichever speaker has the higher correlation
             if speaker_1_correlation > speaker_2_correlation:
