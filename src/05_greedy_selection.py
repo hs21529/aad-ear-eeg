@@ -1,5 +1,7 @@
 import numpy as np
+import csv
 from itertools import combinations
+from pathlib import Path
 
 from ear_aad_utils import (
     IN_EAR_NAMES,
@@ -325,8 +327,17 @@ def run_subject_nested_cv(subject_number, target_channel_counts=(2, 4, 6, 8, 12)
         print("60-s windows untouched trial", outer_test_trial_index + 1)
 
         for n_channels in target_channel_counts:
-            selected_configurations = (selection_history[n_channels]["best_configurations"])
-            candidate_results = (selection_history[n_channels]["candidate_results"])
+            selected_configurations = (
+                selection_history[n_channels]["best_configurations"]
+            )
+
+            candidate_results = (
+                selection_history[n_channels]["candidate_results"]
+            )
+
+            #Default: one configuration uniquely won by inner-CV accuracy
+            selection_method = "unique_inner_cv_accuracy"
+            tie_break_seed = None
 
             print()
             print(n_channels, "channels")
@@ -376,6 +387,8 @@ def run_subject_nested_cv(subject_number, target_channel_counts=(2, 4, 6, 8, 12)
 
                 #Correlation margin successfully resolves the accuracy tie
                 if len(margin_winners) == 1:
+                    selection_method = "inner_cv_correlation_margin"
+
                     selected_configuration = (
                         margin_winners[0]["channels"]
                     )
@@ -395,8 +408,9 @@ def run_subject_nested_cv(subject_number, target_channel_counts=(2, 4, 6, 8, 12)
                     )
 
                 else:
-                    #If configurations remain tied even after the inner-CV margin,
-                    #choose one reproducibly without using any outer-test information
+                    #If configurations remain tied even after the inner-CV margin, choose one reproducibly without using any outer-test information
+                    selection_method = "seeded_random_after_exact_inner_cv_tie"
+
                     remaining_configurations = [
                         result["channels"]
                         for result in margin_winners
@@ -440,6 +454,13 @@ def run_subject_nested_cv(subject_number, target_channel_counts=(2, 4, 6, 8, 12)
                     selected_configurations[0]
                 )
 
+            #Retrieve the inner-CV result associated with the final selected montage
+            selected_candidate_result = next(
+                result
+                for result in candidate_results
+                if result["channels"] == selected_configuration
+            )
+            
             (outer_accuracy, outer_correct_predictions) = evaluate_outer_fold(subject_data, outer_test_trial_index, selected_configuration, decision_window_seconds = 60)
 
             #Each 10-minute outer trial produces ten 60-second decisions
@@ -452,6 +473,12 @@ def run_subject_nested_cv(subject_number, target_channel_counts=(2, 4, 6, 8, 12)
             fold_result["target_results"][n_channels] = {
                 "status": "evaluated",
                 "selected_configuration": selected_configuration,
+                "selection_method": selection_method,
+                "inner_cv_selection_accuracy":
+                    selected_candidate_result["accuracy"],
+                "selected_mean_correlation_margin":
+                    selected_candidate_result["mean_correlation_margin"],
+                "tie_break_seed": tie_break_seed,
                 "outer_accuracy": outer_accuracy,
                 "outer_correct_predictions": outer_correct_predictions
             }
@@ -480,9 +507,44 @@ def run_subject_nested_cv(subject_number, target_channel_counts=(2, 4, 6, 8, 12)
 
     return (outer_fold_results, outer_predictions_by_size, subject_nested_accuracies, tied_outer_folds_by_size)
 
-if __name__ == "__main__":
+def save_greedy_nested_cv_results(results_rows, output_path):
 
-    subject_number = 1
+    fieldnames = [
+        "result_level",
+        "subject",
+        "outer_fold",
+        "development_trials",
+        "electrode_count",
+        "selected_channels",
+        "selection_method",
+        "inner_cv_selection_accuracy",
+        "inner_cv_selection_accuracy_percent",
+        "selected_mean_correlation_margin",
+        "tie_break_seed",
+        "selection_window_seconds",
+        "evaluation_window_seconds",
+        "aad_accuracy",
+        "aad_accuracy_percent",
+        "n_evaluation_decisions",
+        "outer_correct_predictions"
+    ]
+
+    with open(
+        output_path,
+        "w",
+        newline="",
+        encoding="utf-8"
+    ) as csv_file:
+
+        writer = csv.DictWriter(
+            csv_file,
+            fieldnames=fieldnames
+        )
+
+        writer.writeheader()
+        writer.writerows(results_rows)
+
+if __name__ == "__main__":
 
     target_channel_counts = [
         2,
@@ -492,58 +554,155 @@ if __name__ == "__main__":
         12
     ]
 
-    (
-        outer_fold_results,
-        outer_predictions_by_size,
-        subject_nested_accuracies,
-        tied_outer_folds_by_size
-    ) = run_subject_nested_cv(
-        subject_number,
-        target_channel_counts=target_channel_counts
+    #One results file containing both detailed outer-fold results
+    #and graph-ready subject-level summaries
+    output_directory = Path(
+        "results/greedy_selection"
     )
 
-    print()
-    print("=" * 70)
-    print(
-        "SUBJECT",
-        subject_number,
-        "FINAL NESTED-CV SUMMARY"
-    )
-    print("=" * 70)
-
-    print(
-        "Each reported accuracy combines the untouched outer-test "
-        "decisions from all six outer folds."
+    output_directory.mkdir(
+        parents=True,
+        exist_ok=True
     )
 
-    print(
-        "60-second decision windows | maximum 60 decisions per montage size"
+    output_path = (
+        output_directory
+        / "in_ear_linear_aad_greedy_nested_cv_results.csv"
     )
 
-    for n_channels in target_channel_counts:
+    results_rows = []
 
-        accuracy = subject_nested_accuracies[n_channels]
+    #Run complete nested CV independently for all 15 participants
+    for subject_number in range(1, 16):
 
         print()
-        print(n_channels, "channels")
+        print("#" * 80)
+        print("STARTING SUBJECT", subject_number)
+        print("#" * 80)
 
-        if accuracy is None:
-            tied_folds = [
-                trial_index + 1
+        (
+            outer_fold_results,
+            outer_predictions_by_size,
+            subject_nested_accuracies,
+            tied_outer_folds_by_size
+        ) = run_subject_nested_cv(
+            subject_number,
+            target_channel_counts=target_channel_counts
+        )
+
+        #----------------------------------------------------------
+        #SAVE DETAILED OUTER-FOLD RESULTS
+        #----------------------------------------------------------
+
+        for fold_result in outer_fold_results:
+
+            outer_fold_number = (
+                fold_result["outer_test_trial"] + 1
+            )
+
+            development_trials = ";".join(
+                str(trial_index + 1)
                 for trial_index
-                in tied_outer_folds_by_size[n_channels]
-            ]
-
-            print(
-                "   Final nested-CV accuracy not yet calculated"
+                in fold_result["development_trial_indices"]
             )
 
-            print(
-                "   Unresolved inner-CV tie in outer fold(s):",
-                tied_folds
+            for n_channels in target_channel_counts:
+
+                target_result = (
+                    fold_result[
+                        "target_results"
+                    ][n_channels]
+                )
+
+                outer_predictions = (
+                    target_result[
+                        "outer_correct_predictions"
+                    ]
+                )
+
+                assert len(outer_predictions) == 10
+
+                results_rows.append({
+                    "result_level": "outer_fold",
+                    "subject": subject_number,
+                    "outer_fold": outer_fold_number,
+                    "development_trials": development_trials,
+                    "electrode_count": n_channels,
+                    "selected_channels": ";".join(
+                        target_result[
+                            "selected_configuration"
+                        ]
+                    ),
+                    "selection_method":
+                        target_result[
+                            "selection_method"
+                        ],
+                    "inner_cv_selection_accuracy":
+                        target_result[
+                            "inner_cv_selection_accuracy"
+                        ],
+                    "inner_cv_selection_accuracy_percent":
+                        target_result[
+                            "inner_cv_selection_accuracy"
+                        ] * 100,
+                    "selected_mean_correlation_margin":
+                        target_result[
+                            "selected_mean_correlation_margin"
+                        ],
+                    "tie_break_seed":
+                        target_result[
+                            "tie_break_seed"
+                        ],
+                    "selection_window_seconds": 30,
+                    "evaluation_window_seconds": 60,
+                    "aad_accuracy":
+                        target_result[
+                            "outer_accuracy"
+                        ],
+                    "aad_accuracy_percent":
+                        target_result[
+                            "outer_accuracy"
+                        ] * 100,
+                    "n_evaluation_decisions":
+                        len(outer_predictions),
+                    "outer_correct_predictions":
+                        ";".join(
+                            "1" if prediction else "0"
+                            for prediction
+                            in outer_predictions
+                        )
+                })
+
+        #----------------------------------------------------------
+        #SAVE GRAPH-READY SUBJECT-LEVEL RESULTS
+        #----------------------------------------------------------
+
+        print()
+        print("=" * 70)
+        print(
+            "SUBJECT",
+            subject_number,
+            "FINAL NESTED-CV SUMMARY"
+        )
+        print("=" * 70)
+
+        for n_channels in target_channel_counts:
+
+            accuracy = (
+                subject_nested_accuracies[n_channels]
             )
 
-        else:
+            n_decisions = len(
+                outer_predictions_by_size[n_channels]
+            )
+
+            #Six outer folds × ten 60-s decisions
+            assert accuracy is not None
+            assert n_decisions == 60
+
+            print()
+            print(n_channels, "channels")
+
             print(
                 "   Subject-level nested-CV accuracy:",
                 round(accuracy * 100, 2),
@@ -552,9 +711,40 @@ if __name__ == "__main__":
 
             print(
                 "   Number of unbiased outer-test decisions:",
-                len(
-                    outer_predictions_by_size[n_channels]
-                )
+                n_decisions
             )
 
-        
+            results_rows.append({
+                "result_level": "subject_summary",
+                "subject": subject_number,
+                "outer_fold": "",
+                "development_trials": "",
+                "electrode_count": n_channels,
+                "selected_channels": "",
+                "selection_method": "",
+                "inner_cv_selection_accuracy": "",
+                "inner_cv_selection_accuracy_percent": "",
+                "selected_mean_correlation_margin": "",
+                "tie_break_seed": "",
+                "selection_window_seconds": 30,
+                "evaluation_window_seconds": 60,
+                "aad_accuracy": accuracy,
+                "aad_accuracy_percent": accuracy * 100,
+                "n_evaluation_decisions": n_decisions,
+                "outer_correct_predictions": ""
+            })
+
+        #Rewrite after every completed subject so completed results
+        #are preserved even if a later subject errors
+        save_greedy_nested_cv_results(
+            results_rows,
+            output_path
+        )
+
+        print()
+        print(
+            "Results through Subject",
+            subject_number,
+            "saved to:",
+            output_path
+        )
