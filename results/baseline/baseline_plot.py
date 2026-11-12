@@ -1,0 +1,93 @@
+
+
+import pandas as pd
+import matplotlib.pyplot as plt
+
+# Read CSV
+df = pd.read_csv("results/baseline/in_ear_linear_aad_preprocessed.csv")
+
+# Convert accuracy to percentages
+df["accuracy_percent"] = df["accuracy"] * 100
+
+# Calculate mean accuracy
+mean_accuracy = df["accuracy_percent"].mean()
+
+# Original baseline
+original_baseline = 61.11
+
+# Create figure
+plt.figure(figsize=(8, 6))
+
+# Shade below chance level
+plt.axhspan(
+    0, 50,
+    color="red",
+    alpha=0.12,
+    label="Below chance level"
+)
+
+# Plot individual subjects
+plt.scatter(
+    df["subject"],
+    df["accuracy_percent"],
+    color="steelblue",
+    s=65,
+    zorder=3,
+    label="Individual subjects"
+)
+
+# Chance-level line
+plt.axhline(
+    y=50,
+    color="red",
+    linestyle="--",
+    linewidth=1.5,
+    label="Chance level (50%)"
+)
+
+# Original baseline
+plt.axhline(
+    y=original_baseline,
+    color="purple",
+    linestyle="-.",
+    linewidth=1.8,
+    label="Original linear decoder mean accuracy (61.11%)"
+)
+
+# Mean of current results
+plt.axhline(
+    y=mean_accuracy,
+    color="green",
+    linestyle="-",
+    linewidth=1.8,
+    label=f"Reproduced linear decoder mean accuracy ({mean_accuracy:.2f}%)"
+)
+
+# Labels and title
+plt.xlabel("Subject", fontsize=12)
+plt.ylabel("Classification Accuracy (%)", fontsize=12)
+
+plt.title(
+    "12-Channel In-Ear EEG Speaker Classification Accuracy by Subject",
+    fontsize=20
+)
+
+# Axis formatting
+plt.xticks(df["subject"])
+plt.xlim(0.5, 15.5)
+plt.ylim(0, 100)
+
+plt.grid(axis="y", linestyle=":", alpha=0.4)
+plt.legend(loc="upper right")
+
+plt.tight_layout()
+
+# Save and display
+plt.savefig(
+    "results/baseline_plot.png",
+    dpi=300,
+    bbox_inches="tight"
+)
+
+plt.show()
+print(f"Mean accuracy: {mean_accuracy:.2f}%")
