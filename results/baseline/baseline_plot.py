@@ -68,7 +68,7 @@ plt.xlabel("Subject", fontsize=12)
 plt.ylabel("Classification Accuracy (%)", fontsize=12)
 
 plt.title(
-    "12-Channel In-Ear EEG Speaker Classification Accuracy by Subject",
+    "12-Electrode In-Ear EEG Speaker Classification Accuracy by Subject",
     fontsize=20
 )
 
