@@ -787,7 +787,7 @@ for point in system_points:
 # CREATE FIGURE
 # ---------------------------------------------------------------------
 
-fig, ax = plt.subplots(figsize=(10, 7))
+fig, ax = plt.subplots(figsize=(12, 7))
 
 
 # ---------------------------------------------------------------------
@@ -982,22 +982,6 @@ ax.set_title(
 ax.set_ylim(48, 75)
 ax.set_xlim(0.75, 4.70)
 ax.tick_params(axis="y", labelsize=12)
-
-
-# ---------------------------------------------------------------------
-# HYPOTHETICAL NOTE
-# ---------------------------------------------------------------------
-
-ax.text(
-    0.50,
-    0.975,
-    "Nonlinear values are hypothetical — shown only to illustrate the proposed design space",
-    transform=ax.transAxes,
-    ha="center",
-    va="top",
-    fontsize=12,
-    fontstyle="italic"
-)
 
 
 # ---------------------------------------------------------------------
