@@ -1,3 +1,7 @@
+#Reusable linear auditory attention decoding functions (including CAR, Frobenius normalization, NaN-to-zero, 0-400 ms lags) for Ear-SAAD analyses
+#Contains validated preprocessing-to-decoder pipeline used by both 12-channel in-ear baseline reproduction and selected reduced-electrode configurations
+#Designed to keep decoder logic identical across experiments and avoid duplicating code that could introduce methodological differences
+
 import numpy as np
 from sklearn.covariance import LedoitWolf
 from montage_preprocessing import preprocess_montage
@@ -79,7 +83,7 @@ def prepare_trial(
 
     preprocessed_frobenius_norm = np.sqrt(np.sum(selected_eeg_preprocessed ** 2))
 
-    assert np.isclose(preprocessed_frobenius_norm, 1.0)
+    assert (np.isclose(preprocessed_frobenius_norm, 1.0) or np.isclose(preprocessed_frobenius_norm, 0.0))
 
     #Convert lag range in milliseconds to sample offsets
     lag_start_samples = int(
@@ -145,12 +149,17 @@ def train_linear_decoder(training_eeg_matrix, training_attended_envelope):
     eeg_speech_cross_covariance = (training_eeg_matrix.T @ training_attended_envelope) / n_training_samples
 
     #Solve for the decoder weights that map EEG features to the reconstructed attended speech envelope
-    decoder_weights = np.linalg.solve(eeg_feature_covariance, eeg_speech_cross_covariance)
+    try:
+        decoder_weights = np.linalg.solve(eeg_feature_covariance, eeg_speech_cross_covariance)
+    except np.linalg.LinAlgError:
+        #With only 2 electrodes, candidate-specific CAR can make two channels exact opposites and thus some decoder features are mathematically redundant
+        #Especially in bad trials such as when one of the two electrodes is rejected --> covariance matrix built from said values can become singular, which means np.linalg.solve() cannot uniquely invert it
+        decoder_weights = (np.linalg.pinv(eeg_feature_covariance) @ eeg_speech_cross_covariance) 
 
     return decoder_weights
 
 #Test one cross validation fold of Ear-SAAD linear stimulus reconstruction decoder 
-def evaluate_fold(prepared_trials, test_trial_index, fs, decision_window_seconds=60):
+def evaluate_fold(prepared_trials, test_trial_index, fs, decision_window_seconds=60, return_margins=False):
     n_trials = len(prepared_trials)
 
     #Use every trial except held-out test trial for training
@@ -191,6 +200,7 @@ def evaluate_fold(prepared_trials, test_trial_index, fs, decision_window_seconds
 
     #Store whether each decision was correct
     correct_predictions = []
+    correlation_margins = []
 
     for window_index in range(n_decision_windows):
         window_start = (window_index * samples_per_window)
@@ -205,22 +215,41 @@ def evaluate_fold(prepared_trials, test_trial_index, fs, decision_window_seconds
         #Get actual speech envelope from speaker 2
         speaker_2_window = test_speech_envelopes[window_start:window_end, 1]
 
+        #If reconstructed envelope has no variance, correlation is undefined
+        if np.all(reconstructed_window == reconstructed_window[0]):
+            prediction_correct = False
+            correlation_margin = np.nan
+
         #Calculate Pearson correlation of reconstructed speech envelope with both competing speakers
-        speaker_1_correlation = np.corrcoef(reconstructed_window, speaker_1_window)[0,1]
-        speaker_2_correlation = np.corrcoef(reconstructed_window, speaker_2_window)[0, 1]
+        else:
+            speaker_1_correlation = np.corrcoef(reconstructed_window, speaker_1_window)[0,1]
+            speaker_2_correlation = np.corrcoef(reconstructed_window, speaker_2_window)[0, 1]
 
-        #Predict whichever speaker has the higher correlation
-        if speaker_1_correlation > speaker_2_correlation:
-            predicted_attended_column = 0
-        else: 
-            predicted_attended_column = 1
+            #Measure how much more strongly the reconstruction matches the true attended speaker than the unattended speaker
+            if true_attended_column == 0:
+                attended_correlation = speaker_1_correlation
+                unattended_correlation = speaker_2_correlation
+            else:
+                attended_correlation = speaker_2_correlation
+                unattended_correlation = speaker_1_correlation
 
-        #Store whether this decision was correct
-        prediction_correct = (predicted_attended_column == true_attended_column)
+            correlation_margin = (attended_correlation - unattended_correlation)
+            
+            #Predict whichever speaker has the higher correlation
+            if speaker_1_correlation > speaker_2_correlation:
+                predicted_attended_column = 0
+            else: 
+                predicted_attended_column = 1
+
+            #Store whether this decision was correct
+            prediction_correct = (predicted_attended_column == true_attended_column)
 
         correct_predictions.append(prediction_correct)
+        correlation_margins.append(correlation_margin)
 
     #Calculate accuracy for this held-out trial
     fold_accuracy = np.mean(correct_predictions)
 
-    return(fold_accuracy, correct_predictions)
+    if return_margins:
+        return (fold_accuracy, correct_predictions, correlation_margins)
+    return fold_accuracy, correct_predictions
