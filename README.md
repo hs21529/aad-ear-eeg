@@ -1,5 +1,4 @@
 # aad-ear-eeg
-# Ear-EEG Auditory Attention Decoding
 
 **Joint optimization of ear-EEG electrode configuration and decoder computational complexity for auditory attention decoding in neuro-steered hearing aids**
 
