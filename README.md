@@ -198,34 +198,6 @@ Selected Pareto-efficient designs are intended for additional hardware-level eva
 
 ---
 
-## Real-Time Translation
-
-The offline optimization pipeline is being extended toward a streaming AAD demonstration using prerecorded Ear-SAAD data.
-
-The intended streaming pipeline is:
-
-```text
-incoming EEG samples
-        ↓
-rolling EEG buffer
-        ↓
-causal / rolling normalization
-        ↓
-speech-envelope reconstruction
-        ↓
-rolling speaker correlations
-        ↓
-attended-speaker estimate
-        ↓
-simulated hearing-aid gain control
-```
-
-This stage also investigates replacement of whole-trial normalization with causal rolling normalization suitable for real-time inference.
-
-The distinction between **offline decoding performance** and a **fully causal real-time implementation** is maintained throughout the project.
-
----
-
 ## Repository Structure
 
 ```text
@@ -263,64 +235,6 @@ CNN and joint-optimization analyses
         ↓
 figure generation and final analysis
 ```
-
----
-
-## Installation
-
-### 1. Clone the repository
-
-```bash
-git clone <repository-url>
-cd aad-ear-eeg
-```
-
-### 2. Create the Conda environment
-
-```bash
-conda env create -f environment.yml
-conda activate earaad
-```
-
-### 3. Add the Ear-SAAD dataset
-
-Place the required preprocessed subject files in:
-
-```text
-data/published_preprocessed/preprocessedData/
-```
-
-The expected subject naming convention is:
-
-```text
-dataSubject1.mat
-dataSubject2.mat
-...
-```
-
----
-
-## Running the Analysis
-
-### Inspect the dataset
-
-```bash
-python src/01_inspect_data.py
-```
-
-This step verifies the expected dataset structure, signal dimensions, and channel organization before model fitting.
-
-### Reproduce the linear baseline
-
-```bash
-python src/02_linear_baseline.py
-```
-
-The baseline performs participant-specific leave-one-trial-out AAD evaluation using the full in-ear montage.
-
-Results are written under the `results/` directory rather than modifying source data.
-
-Additional optimization and CNN commands will be documented here as those pipeline stages are finalized.
 
 ---
 
