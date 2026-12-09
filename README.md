@@ -10,7 +10,7 @@ Ear-EEG provides a more wearable sensing platform, but reduced spatial coverage 
 
 This repository investigates these sensing-computation tradeoffs as a **joint engineering optimization problem**:
 
-> **How should ear-EEG electrode configuration and decoder computational capacity be jointly selected to maximize practical auditory-attention decoding performance under wearable-device constraints?**
+**How should ear-EEG electrode configuration and decoder computational capacity be jointly selected to maximize practical auditory-attention decoding performance under wearable-device constraints?**
 
 The objective is not simply to maximize decoding accuracy. The project seeks **Pareto-efficient sensing-computation designs** that balance AAD performance, electrode burden, and computational cost for eventual use in neuro-steered hearing devices.
 
