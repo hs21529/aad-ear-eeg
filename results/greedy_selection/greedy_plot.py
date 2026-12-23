@@ -43,7 +43,7 @@ ax.errorbar(
         group["ci_95_upper_percent"] - group["group_mean_accuracy_percent"]
     ],
     fmt="o",
-    color="darkred",
+    color="brown",
     markersize=8,
     capsize=5,
     capthick=1.5,
@@ -62,7 +62,7 @@ for _, row in group.iterrows():
         xytext=(0, 10),
         ha="center",
         fontsize=9,
-        color="darkred"
+        color="brown"
     )
 
 ax.axhline(
@@ -70,7 +70,7 @@ ax.axhline(
     linestyle="--",
     linewidth=1.4,
     color="0.35",
-    label="Nominal chance (50%)",
+    label="Nominal chance level (50%)",
 )
 
 ax.set_xlabel("Number of electrodes")

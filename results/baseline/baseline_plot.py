@@ -21,7 +21,7 @@ plt.figure(figsize=(8, 6))
 # Shade below chance level
 plt.axhspan(
     0, 50,
-    color="red",
+    color="brown",
     alpha=0.12,
     label="Below chance level"
 )
@@ -42,7 +42,7 @@ plt.axhline(
     color="red",
     linestyle="--",
     linewidth=1.5,
-    label="Chance level (50%)"
+    label="Nominal chance level (50%)"
 )
 
 # Original baseline
@@ -68,14 +68,14 @@ plt.xlabel("Subject", fontsize=12)
 plt.ylabel("Classification Accuracy (%)", fontsize=12)
 
 plt.title(
-    "12-Electrode In-Ear EEG Speaker Classification Accuracy by Subject",
+    "Ear-SAAD vs. Reproduced In-Ear Linear Decoder Performance",
     fontsize=20
 )
 
 # Axis formatting
 plt.xticks(df["subject"])
 plt.xlim(0.5, 15.5)
-plt.ylim(0, 100)
+plt.ylim(45, 80)
 
 plt.grid(axis="y", linestyle=":", alpha=0.4)
 plt.legend(loc="upper right")
