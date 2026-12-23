@@ -1,4 +1,4 @@
-# the purpose of this is to determine which envelope column corresponds to each attSpeaker value.
+# the purpose of this is to determine which envelope column corresponds to each attSpeaker value (figure out which speech-envelope column corresponds to the speaker a participant was actually listening to.)
 '''
 non destructive 
 --> only reads existing MATLAB dataset
@@ -66,9 +66,7 @@ def main():
     if "envelopes" not in data:
         raise KeyError("envelopes was not found in the MATLAB file.")
 
-    # --------------------------------------------------------
     # Inspect attSpeaker
-    # --------------------------------------------------------
 
     att_speaker = np.asarray(data["attSpeaker"])
 
@@ -84,9 +82,7 @@ def main():
     print("Unique values:", np.unique(labels))
     print("Number of trials:", len(labels))
 
-    # --------------------------------------------------------
     # Inspect envelopes
-    # --------------------------------------------------------
 
     envelopes = np.asarray(data["envelopes"])
 
@@ -121,9 +117,7 @@ def main():
             "Further inspection is needed."
         )
 
-    # --------------------------------------------------------
     # Expected mapping from MATLAB source code
-    # --------------------------------------------------------
 
     print("\n" + "=" * 60)
     print("EXPECTED SPEAKER-ENVELOPE MAPPING")
@@ -141,9 +135,7 @@ def main():
     print("\nInvestigation complete!")
 
 
-# ============================================================
-# 4. RUN THE SCRIPT
-# ============================================================
+# running script
 
 if __name__ == "__main__":
     main()
