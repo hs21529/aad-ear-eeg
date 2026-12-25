@@ -1,3 +1,5 @@
+#Dataset configuration and tools
+
 from pathlib import Path
 import numpy as np
 from scipy.io import loadmat
@@ -6,9 +8,17 @@ from scipy.io import loadmat
 #src/ is one level below the repository root
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
-PUBLISHED_DATA_DIR = (PROJECT_ROOT / "data" / "published_preprocessed" / "preprocessedData")
+PUBLISHED_DATA_DIR = (
+    PROJECT_ROOT / "data"
+    / "published_preprocessed"
+    / "preprocessedData"
+)
 
-RESULTS_DIR = (PROJECT_ROOT / "results")
+RESULTS_DIR = PROJECT_ROOT / "results"
+FIGURES_DIR = PROJECT_ROOT / "figures"
+
+CHECKPOINTS_DIR = PROJECT_ROOT / "checkpoints"
+LOGS_DIR = PROJECT_ROOT / "logs"
 
 #EAR-SAAD DATASET CONSTANTS
 N_SUBJECTS = 15

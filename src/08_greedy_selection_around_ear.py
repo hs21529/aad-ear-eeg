@@ -3,10 +3,8 @@ import csv
 from itertools import combinations
 from pathlib import Path
 
-from ear_aad_utils import (
-    load_subject,
-    N_TRIALS
-)
+from src.dataset_utils import load_subject, N_TRIALS
+from src.linear_aad import prepare_trial, evaluate_fold
 
 # 19-channel around-ear montage: 9 left-ear + 10 right-ear electrodes
 AROUND_EAR_NAMES = [
@@ -18,11 +16,6 @@ AROUND_EAR_NAMES = [
 
 assert len(AROUND_EAR_NAMES) == 19
 assert len(set(AROUND_EAR_NAMES)) == 19
-
-from linear_aad import (
-    prepare_trial,
-    evaluate_fold
-)
 
 #Evaluate one candidate electrode configuration across all five inner folds of the development set
 #Returns one overall score used to compare candidate configurations

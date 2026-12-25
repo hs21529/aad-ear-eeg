@@ -7,8 +7,8 @@ import numpy as np
 import pandas as pd
 from sklearn.covariance import LedoitWolf
 
-from montage_preprocessing import preprocess_montage
-from linear_aad import (
+from src.montage_preprocessing import preprocess_montage
+from src.linear_aad import (
     build_lagged_matrix,
     prepare_trial,
     train_linear_decoder,

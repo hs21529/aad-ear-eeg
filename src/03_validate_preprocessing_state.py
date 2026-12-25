@@ -3,7 +3,7 @@
 import numpy as np
 import pandas as pd
 
-from ear_aad_utils import(
+from src.dataset_utils import (
     RESULTS_DIR,
     N_SUBJECTS,
     N_TRIALS,
@@ -78,19 +78,10 @@ for subject_number in range(1, N_SUBJECTS + 1):
     for trial_index in range(N_TRIALS):
         trial_eeg = eeg_trials[trial_index]
 
-        in_ear_eeg = select_channels(
-        trial_eeg,
-        channels,
-        IN_EAR_NAMES
-        )
+        around_ear_eeg = select_channels(trial_eeg, channels, AROUND_EAR_NAMES)
 
-        for channel_index, channel_name in enumerate(
-            IN_EAR_NAMES
-        ):
-            channel_eeg = in_ear_eeg[
-                :,
-                channel_index
-            ]
+        for channel_index, channel_name in enumerate(AROUND_EAR_NAMES):
+            channel_eeg = around_ear_eeg[:, channel_index]
 
             channel_quality_rows.append(
                 {
@@ -217,37 +208,37 @@ for montage_name in preprocessing_df["montage"].unique():
         montage_results["frobenius_norm"].max()
     )
 
-in_ear_results = preprocessing_df[
+around_ear_results = preprocessing_df[
     preprocessing_df["montage"]
-    == "in_ear_12"
+    == "around_ear_19"
 ]
 
 print(
-    "\n12-CHANNEL IN-EAR AUDIT"
+    "\n19-CHANNEL AROUND_EAR AUDIT"
 )
 
 print(
     "Trials checked:",
-    len(in_ear_results)
+    len(around_ear_results)
 )
 
 print(
     "CAR residual ratio "
     "(min / median / max):",
-    in_ear_results["car_residual_ratio"].min(),
-    in_ear_results["car_residual_ratio"].median(),
-    in_ear_results["car_residual_ratio"].max()
+    around_ear_results["car_residual_ratio"].min(),
+    around_ear_results["car_residual_ratio"].median(),
+    around_ear_results["car_residual_ratio"].max()
 )
 
 print(
     "Frobenius norm "
     "(min / median / max):",
-    in_ear_results["frobenius_norm"].min(),
-    in_ear_results["frobenius_norm"].median(),
-    in_ear_results["frobenius_norm"].max()
+    around_ear_results["frobenius_norm"].min(),
+    around_ear_results["frobenius_norm"].median(),
+    around_ear_results["frobenius_norm"].max()
 )
 
-# IN-EAR CHANNEL QUALITY CHECK
+# AROUND-EAR CHANNEL QUALITY CHECK
 channel_quality_df = pd.DataFrame(
     channel_quality_rows
 )
@@ -255,20 +246,20 @@ channel_quality_df = pd.DataFrame(
 expected_channel_quality_rows = (
     N_SUBJECTS
     * N_TRIALS
-    * len(IN_EAR_NAMES)
+    * len(AROUND_EAR_NAMES)
 )
 
 assert len(channel_quality_df) == expected_channel_quality_rows
 
 print(
-    "\nIn-ear channel-quality checks completed:",
+    "\nAround-ear channel-quality checks completed:",
     len(channel_quality_df),
     "channel-trial combinations"
 )
 
 channel_quality_results_path = (
     validation_results_dir
-    / "in_ear_channel_quality.csv"
+    / "around_ear_channel_quality.csv"
 )
 
 channel_quality_df.to_csv(
@@ -277,7 +268,7 @@ channel_quality_df.to_csv(
 )
 
 print(
-    "Saved in-ear channel-quality results to:",
+    "Saved around-ear channel-quality results to:",
     channel_quality_results_path
 )
 
@@ -306,7 +297,7 @@ channel_quality_summary = (
 )
 
 print(
-    "\nIN-EAR CHANNEL QUALITY SUMMARY"
+    "\nAROUND-EAR CHANNEL QUALITY SUMMARY"
 )
 
 print(
@@ -317,7 +308,7 @@ print(
 
 channel_quality_summary_path = (
     validation_results_dir
-    / "in_ear_channel_quality_summary.csv"
+    / "around_ear_channel_quality_summary.csv"
 )
 
 channel_quality_summary.to_csv(

@@ -1,0 +1,2 @@
+subject,model,montage,channel_count,decision_window_s,preprocessing,correct_decisions,total_decisions,accuracy
+1,linear,full around ear,19,60,published_preprocessed + montage CAR + Frobenius,34,60,0.5666666666666667

@@ -1,34 +1,30 @@
-
-from pathlib import Path
-
 import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
 
+from src.dataset_utils import (
+    RESULTS_DIR,
+    FIGURES_DIR,
+    AROUND_EAR_NAMES
+)
 
-# ============================================================
 # PATHS AND SETTINGS
-# ============================================================
 
-ROOT = Path(__file__).resolve().parents[2]
-DATA_PATH = ROOT / "results" / "greedy_selection" / "around_ear_linear_aad_greedy_analysis.csv"
-
-OUTPUT_DIR = ROOT / "results" / "greedy_selection"
+OUTPUT_DIR = FIGURES_DIR
 OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
+# Electrode counts used in preliminary experiments
 ELECTRODE_COUNTS = [2, 4, 6, 8, 12, 19]
 REDUCED_COUNTS = [2, 4, 6, 8, 12]
 
-AROUND_EAR_ELECTRODES = [
-    "cEL1", "cEL2", "cEL3", "cEL4", "cEL5",
-    "cEL6", "cEL7", "cEL8", "cEL9",
-    "cER1", "cER2", "cER3", "cER4", "cER5",
-    "cER6", "cER7", "cER8", "cER9", "cER10"
-]
+AROUND_EAR_ELECTRODES = AROUND_EAR_NAMES
 
 # Load analysis results
-df = pd.read_csv(DATA_PATH)
-
+df = pd.read_csv(
+    RESULTS_DIR
+    / "greedy_selection"
+    / "around_ear_linear_aad_greedy_analysis.csv"
+)
 
 # ============================================================
 # FIGURE 1: AAD ACCURACY ACROSS ELECTRODE COUNTS
@@ -150,7 +146,7 @@ ax.legend(
     fontsize=9
 )
 
-output_path = OUTPUT_DIR / "figure2_around_ear_aad_accuracy.png"
+output_path = OUTPUT_DIR / "preliminary_around_ear_accuracy_60s.png"
 
 fig.savefig(
     output_path,
@@ -298,7 +294,7 @@ ax.legend(
     fontsize=9
 )
 
-output_path = OUTPUT_DIR / "figure3_around_ear_paired_performance.png"
+output_path = OUTPUT_DIR / "preliminary_around_ear_paired_performance_60s.png"
 
 fig.savefig(
     output_path,
@@ -327,7 +323,9 @@ selection["electrode_count"] = pd.to_numeric(
 # Convert observed selection frequency into deviation
 # from the expected frequency under uniform random selection.
 selection["expected_frequency_percent"] = (
-    selection["electrode_count"] / 19 * 100
+    selection["electrode_count"]
+    / len(AROUND_EAR_ELECTRODES)
+    * 100
 )
 
 selection["frequency_deviation_percent"] = (
@@ -343,7 +341,7 @@ heatmap_data = selection.pivot(
 )
 
 heatmap_data = heatmap_data.reindex(
-    index=[12, 8, 6, 4, 2],
+    index=REDUCED_COUNTS[::-1],
     columns=AROUND_EAR_ELECTRODES
 )
 
@@ -418,13 +416,13 @@ colorbar.set_label(
     "Selection frequency deviation (percentage points)"
 )
 
-output_path = OUTPUT_DIR / "figure4_around_ear_electrode_selection_heatmap.png"
+output_path = OUTPUT_DIR / "preliminary_around_ear_electrode_selection_heatmap.png"
 
 fig.savefig(
     output_path,
     dpi=300,
     bbox_inches="tight"
-)
+) 
 
 print(f"Saved Figure 3: {output_path}")
 

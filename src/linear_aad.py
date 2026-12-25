@@ -4,7 +4,8 @@
 
 import numpy as np
 from sklearn.covariance import LedoitWolf
-from montage_preprocessing import preprocess_montage
+from src.montage_preprocessing import preprocess_montage
+from src.evaluation_utils import evaluate_reconstruction
 
 #Reusable function that can be used to create a lagged EEG matrix for any trial
 def build_lagged_matrix(eeg, lags):
@@ -138,118 +139,78 @@ def prepare_trial(
 def train_linear_decoder(training_eeg_matrix, training_attended_envelope):
     n_training_samples = training_eeg_matrix.shape[0]
 
-    #Estimate regularized EEG feature covariance using analytical Ledoit-Wolf estimator described by Ear-SAAD
+    #Estimate regularized EEG feature covariance
     covariance_estimator = LedoitWolf(assume_centered = False, store_precision = False)
 
     covariance_estimator.fit(training_eeg_matrix)
 
-    eeg_feature_covariance = covariance_estimator.covariance_
+    eeg_feature_covariance = (covariance_estimator.covariance_)
 
-    #Calculate the relationship between each EEG feature and the attended speech envelope
+    #Calculate EEG-speech cross covariance
     eeg_speech_cross_covariance = (training_eeg_matrix.T @ training_attended_envelope) / n_training_samples
 
-    #Solve for the decoder weights that map EEG features to the reconstructed attended speech envelope
-    try:
+    #Solve for decoder weights
+    try: 
         decoder_weights = np.linalg.solve(eeg_feature_covariance, eeg_speech_cross_covariance)
     except np.linalg.LinAlgError:
-        #With only 2 electrodes, candidate-specific CAR can make two channels exact opposites and thus some decoder features are mathematically redundant
-        #Especially in bad trials such as when one of the two electrodes is rejected --> covariance matrix built from said values can become singular, which means np.linalg.solve() cannot uniquely invert it
-        decoder_weights = (np.linalg.pinv(eeg_feature_covariance) @ eeg_speech_cross_covariance) 
+        #Handle singular covariance matrices
+        decoder_weights = (np.linalg.pinv(eeg_feature_covariance) @ eeg_speech_cross_covariance)
 
     return decoder_weights
 
-#Test one cross validation fold of Ear-SAAD linear stimulus reconstruction decoder 
-def evaluate_fold(prepared_trials, test_trial_index, fs, decision_window_seconds=60, return_margins=False):
+#train on development trials and reconstruct speech from the held-out trial
+def reconstruct_fold(prepared_trials, test_trial_index):
     n_trials = len(prepared_trials)
 
-    #Use every trial except held-out test trial for training
-    training_trial_indices = [trial_index for trial_index in range (n_trials) if trial_index != test_trial_index]
+    assert n_trials >= 2
+    assert 0 <= test_trial_index < n_trials
 
-    #Combine lagged EEG matrices from all training trials
+    #Identify all training trials
+    training_trial_indices = [trial_index for trial_index in range(n_trials) if trial_index != test_trial_index]
+
+    #Combine EEG matrices from the training trials
     training_eeg_matrix = np.vstack([prepared_trials[trial_index][0] for trial_index in training_trial_indices])
 
-    #Store attended speech envelope from each training trial
+    #Collect attended speech envelopes
     training_attended_envelopes = []
 
-    for trial_index in training_trial_indices: 
-        trial_envelopes = prepared_trials[trial_index][1]
-        attended_column = prepared_trials[trial_index][2]
-        attended_envelope = trial_envelopes[:, attended_column]
+    for trial_index in training_trial_indices:
+        trial_envelopes = (prepared_trials[trial_index][1])
+        attended_column = (prepared_trials[trial_index][2])
+        attended_envelope = (trial_envelopes[:, attended_column])
         training_attended_envelopes.append(attended_envelope)
 
-    #Combine attended envelopes from all training trials into one vector
+    #Combine training speech envelopes
     training_attended_envelope = np.concatenate(training_attended_envelopes)
 
-    #Train decoder using all non_test trials
-    decoder_weights= train_linear_decoder(training_eeg_matrix, training_attended_envelope)
+    assert len(training_attended_envelopes) == len(training_trial_indices)
+    assert training_eeg_matrix.shape[0] == (training_attended_envelope.shape[0]), "EEG and speech training sample counts do not match"
 
-    #Get completely held-out test trial
-    test_eeg_matrix = prepared_trials[test_trial_index][0]
+    #Train the decoder
+    decoder_weights = train_linear_decoder(training_eeg_matrix, training_attended_envelope)
 
-    test_speech_envelopes = prepared_trials[test_trial_index][1]
+    #Retrieve the held-out trial
+    test_eeg_matrix = (prepared_trials[test_trial_index][0])
 
-    true_attended_column = prepared_trials[test_trial_index][2]
+    test_speech_envelopes = (prepared_trials[test_trial_index][1])
 
-    #Reconstruct speech envelope from held-out EEG
+    true_attended_column = (prepared_trials[test_trial_index][2])
+
+    #Reconstruct the attended speech envelope
     reconstructed_envelope = (test_eeg_matrix @ decoder_weights)
 
-    #Convert decision window length from seconds to samples
-    samples_per_window = int(decision_window_seconds * fs)
+    return (reconstructed_envelope, test_speech_envelopes, true_attended_column)
 
-    n_decision_windows = (len(reconstructed_envelope) // samples_per_window)
+#Compatibility wrapper for existing linear decoding experiment scripts
+def evaluate_fold(prepared_trials, test_trial_index, fs, decision_window_seconds = 60, return_margins = False, legacy_behavior = False):
+    #train and reconstruct the held-out trial
+    (reconstructed_envelope, test_speech_envelopes, true_attended_column) = reconstruct_fold(prepared_trials, test_trial_index) 
 
-    #Store whether each decision was correct
-    correct_predictions = []
-    correlation_margins = []
+    #Evaluate the reconstructed envelope
+    results = evaluate_reconstruction(reconstructed_envelope, test_speech_envelopes, true_attended_column, fs, decision_window_seconds, legacy_behavior = legacy_behavior)
 
-    for window_index in range(n_decision_windows):
-        window_start = (window_index * samples_per_window)
-        window_end = (window_start + samples_per_window)
-
-        #Get reconstructed envelope for this decision window
-        reconstructed_window = reconstructed_envelope[window_start:window_end]
-
-        #Get actual speech envelope from speaker 1 
-        speaker_1_window = test_speech_envelopes[window_start:window_end, 0]
-
-        #Get actual speech envelope from speaker 2
-        speaker_2_window = test_speech_envelopes[window_start:window_end, 1]
-
-        #If reconstructed envelope has no variance, correlation is undefined
-        if np.all(reconstructed_window == reconstructed_window[0]):
-            prediction_correct = False
-            correlation_margin = np.nan
-
-        #Calculate Pearson correlation of reconstructed speech envelope with both competing speakers
-        else:
-            speaker_1_correlation = np.corrcoef(reconstructed_window, speaker_1_window)[0,1]
-            speaker_2_correlation = np.corrcoef(reconstructed_window, speaker_2_window)[0, 1]
-
-            #Measure how much more strongly the reconstruction matches the true attended speaker than the unattended speaker
-            if true_attended_column == 0:
-                attended_correlation = speaker_1_correlation
-                unattended_correlation = speaker_2_correlation
-            else:
-                attended_correlation = speaker_2_correlation
-                unattended_correlation = speaker_1_correlation
-
-            correlation_margin = (attended_correlation - unattended_correlation)
-            
-            #Predict whichever speaker has the higher correlation
-            if speaker_1_correlation > speaker_2_correlation:
-                predicted_attended_column = 0
-            else: 
-                predicted_attended_column = 1
-
-            #Store whether this decision was correct
-            prediction_correct = (predicted_attended_column == true_attended_column)
-
-        correct_predictions.append(prediction_correct)
-        correlation_margins.append(correlation_margin)
-
-    #Calculate accuracy for this held-out trial
-    fold_accuracy = np.mean(correct_predictions)
-
+    #Preserve the original function return format
     if return_margins:
-        return (fold_accuracy, correct_predictions, correlation_margins)
-    return fold_accuracy, correct_predictions
+        return (results["accuracy"], results["correct_predictions"], results["correlation_margins"])
+
+    return (results["accuracy"], results["correct_predictions"])

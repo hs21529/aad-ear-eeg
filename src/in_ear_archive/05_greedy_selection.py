@@ -3,13 +3,13 @@ import csv
 from itertools import combinations
 from pathlib import Path
 
-from ear_aad_utils import (
+from src.dataset_utils import (
     IN_EAR_NAMES,
     load_subject,
     N_TRIALS
 )
 
-from linear_aad import (
+from src.linear_aad import (
     prepare_trial,
     evaluate_fold
 )
