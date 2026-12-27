@@ -192,5 +192,29 @@ class TestEvaluation(unittest.TestCase):
             )
 
 
+    def test_correct_reconstruction_speaker_2(self):
+
+        results = evaluate_reconstruction(
+            self.speaker_2,
+            self.envelopes,
+            attended_column=1,
+            fs=self.fs,
+            decision_window_seconds=2
+        )
+
+        self.assertEqual(results["accuracy"], 1.0)
+
+    def test_incorrect_reconstruction_speaker_2(self):
+
+        results = evaluate_reconstruction(
+            self.speaker_1,
+            self.envelopes,
+            attended_column=1,
+            fs=self.fs,
+            decision_window_seconds=2
+        )
+
+        self.assertEqual(results["accuracy"], 0.0)
+
 if __name__ == "__main__":
     unittest.main()

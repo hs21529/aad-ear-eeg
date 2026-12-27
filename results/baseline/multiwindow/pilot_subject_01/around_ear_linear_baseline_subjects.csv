@@ -1,0 +1,6 @@
+subject,model,montage,channel_count,decision_window_s,preprocessing,correct_decisions,total_decisions,undecided_decisions,accuracy
+1,linear,full_around_ear,19,1,published_preprocessed + montage CAR + Frobenius,1821,3600,0,0.5058333333333334
+1,linear,full_around_ear,19,2,published_preprocessed + montage CAR + Frobenius,919,1800,0,0.5105555555555555
+1,linear,full_around_ear,19,5,published_preprocessed + montage CAR + Frobenius,379,720,0,0.5263888888888889
+1,linear,full_around_ear,19,10,published_preprocessed + montage CAR + Frobenius,192,360,0,0.5333333333333333
+1,linear,full_around_ear,19,60,published_preprocessed + montage CAR + Frobenius,34,60,0,0.5666666666666667

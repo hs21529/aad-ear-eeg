@@ -158,59 +158,76 @@ def train_linear_decoder(training_eeg_matrix, training_attended_envelope):
 
     return decoder_weights
 
-#train on development trials and reconstruct speech from the held-out trial
+#Train a decoder using an explicitly provided set of prepared training trials
+def fit_prepared_trials(prepared_training_trials):
+
+    assert len(prepared_training_trials) > 0
+
+    #Combine EEG matrices from training trials
+    training_eeg_matrix = np.vstack([
+        trial[0]
+        for trial in prepared_training_trials
+    ])
+
+    #Combine attended speech envelopes from training trials
+    training_attended_envelope = np.concatenate([
+        trial[1][:, trial[2]]
+        for trial in prepared_training_trials
+    ])
+
+    assert (
+        training_eeg_matrix.shape[0]
+        == training_attended_envelope.shape[0]
+    ), "EEG and speech training sample counts do not match"
+
+    #Train the decoder
+    decoder_weights = train_linear_decoder(
+        training_eeg_matrix,
+        training_attended_envelope
+    )
+
+    return decoder_weights
+
+#Train on development trials and reconstruct speech from the held-out trial
 def reconstruct_fold(prepared_trials, test_trial_index):
+
     n_trials = len(prepared_trials)
 
     assert n_trials >= 2
     assert 0 <= test_trial_index < n_trials
 
     #Identify all training trials
-    training_trial_indices = [trial_index for trial_index in range(n_trials) if trial_index != test_trial_index]
+    training_trial_indices = [
+        trial_index
+        for trial_index in range(n_trials)
+        if trial_index != test_trial_index
+    ]
 
-    #Combine EEG matrices from the training trials
-    training_eeg_matrix = np.vstack([prepared_trials[trial_index][0] for trial_index in training_trial_indices])
-
-    #Collect attended speech envelopes
-    training_attended_envelopes = []
-
-    for trial_index in training_trial_indices:
-        trial_envelopes = (prepared_trials[trial_index][1])
-        attended_column = (prepared_trials[trial_index][2])
-        attended_envelope = (trial_envelopes[:, attended_column])
-        training_attended_envelopes.append(attended_envelope)
-
-    #Combine training speech envelopes
-    training_attended_envelope = np.concatenate(training_attended_envelopes)
-
-    assert len(training_attended_envelopes) == len(training_trial_indices)
-    assert training_eeg_matrix.shape[0] == (training_attended_envelope.shape[0]), "EEG and speech training sample counts do not match"
+    #Retrieve prepared training trials
+    prepared_training_trials = [
+        prepared_trials[trial_index]
+        for trial_index in training_trial_indices
+    ]
 
     #Train the decoder
-    decoder_weights = train_linear_decoder(training_eeg_matrix, training_attended_envelope)
+    decoder_weights = fit_prepared_trials(
+        prepared_training_trials
+    )
 
     #Retrieve the held-out trial
-    test_eeg_matrix = (prepared_trials[test_trial_index][0])
+    test_eeg_matrix = prepared_trials[test_trial_index][0]
 
-    test_speech_envelopes = (prepared_trials[test_trial_index][1])
+    test_speech_envelopes = prepared_trials[test_trial_index][1]
 
-    true_attended_column = (prepared_trials[test_trial_index][2])
+    true_attended_column = prepared_trials[test_trial_index][2]
 
     #Reconstruct the attended speech envelope
-    reconstructed_envelope = (test_eeg_matrix @ decoder_weights)
+    reconstructed_envelope = (
+        test_eeg_matrix @ decoder_weights
+    )
 
-    return (reconstructed_envelope, test_speech_envelopes, true_attended_column)
-
-#Compatibility wrapper for existing linear decoding experiment scripts
-def evaluate_fold(prepared_trials, test_trial_index, fs, decision_window_seconds = 60, return_margins = False, legacy_behavior = False):
-    #train and reconstruct the held-out trial
-    (reconstructed_envelope, test_speech_envelopes, true_attended_column) = reconstruct_fold(prepared_trials, test_trial_index) 
-
-    #Evaluate the reconstructed envelope
-    results = evaluate_reconstruction(reconstructed_envelope, test_speech_envelopes, true_attended_column, fs, decision_window_seconds, legacy_behavior = legacy_behavior)
-
-    #Preserve the original function return format
-    if return_margins:
-        return (results["accuracy"], results["correct_predictions"], results["correlation_margins"])
-
-    return (results["accuracy"], results["correct_predictions"])
+    return (
+        reconstructed_envelope,
+        test_speech_envelopes,
+        true_attended_column
+    )

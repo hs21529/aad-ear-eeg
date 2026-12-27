@@ -1,178 +1,342 @@
-
-#Reproduce the full 19-channel around-ear Ear-SAAD linear AAD baseline using montage-specific CAR and trial-wise Frobenius normalization.
-#Replication checkpoint before reduced-electrode selection and nonlinear decoding experiments.
+#Evaluate the full 19-electrode around-ear linear AAD baseline
+#Uses subject-specific leave-one-trial-out cross-validation
+#Trains once per fold and evaluates multiple decision windows
+#Provides the reference condition for reduced-electrode and comptuational complexity optimization experiments
 
 import argparse
 import numpy as np
 import pandas as pd
 
 from src.dataset_utils import (
+    load_subject,
     AROUND_EAR_NAMES,
-    RESULTS_DIR,
     N_SUBJECTS,
     N_TRIALS,
-    TRIAL_DURATION_SECONDS,
-    load_subject,
-    validate_subject_structure
+    SAMPLING_RATE_HZ,
+    EXPECTED_SAMPLES_PER_TRIAL,
+    RESULTS_DIR
 )
 
 from src.experiment_utils import (
     BASELINE_WINDOW_S,
+    BASELINE_EVALUATION_WINDOWS_S,
     LINEAR_LAG_START_MS,
-    LINEAR_LAG_END_MS
+    LINEAR_LAG_END_MS,
+    PRIMARY_WINDOW_S
 )
 
 from src.linear_aad import (
     prepare_trial,
-    evaluate_fold
+    reconstruct_fold
+)
+
+from src.evaluation_utils import (
+    evaluate_reconstruction,
+    evaluate_multiple_windows
 )
 
 
 #Evaluate all leave-one-trial-out folds for one participant
-def evaluate_subject(subject_number):
+def evaluate_subject(subject_number, selected_channel_names, decision_window_seconds):
+    #Load participant data
     subject_data = load_subject(subject_number)
-    validate_subject_structure(subject_data)
-    
-    fs = subject_data["fs"]
 
+    fs = int(subject_data["fs"])
+    n_trials = len(subject_data["eegTrials"])
+
+    assert fs == SAMPLING_RATE_HZ
+    assert n_trials == N_TRIALS
+
+    #Prepare each trial once for this electrode configuraiton
     prepared_trials = []
 
-    #Prepare each trial once using all around-ear electrodes
-    for trial_index in range(N_TRIALS):
-
-        X, envelopes, attended_column, lags = prepare_trial(
-            subject_data,
-            trial_index,
-            AROUND_EAR_NAMES,
-            lag_start_ms=LINEAR_LAG_START_MS,
-            lag_end_ms=LINEAR_LAG_END_MS
+    for trial_index in range(n_trials):
+        X_trial, envelopes_trial, attended_column, lags = (
+            prepare_trial(
+                subject_data, 
+                trial_index, 
+                selected_channel_names = selected_channel_names, 
+                lag_start_ms = LINEAR_LAG_START_MS, 
+                lag_end_ms = LINEAR_LAG_END_MS
+            )
         )
 
-        prepared_trials.append((X, envelopes, attended_column))
+        assert X_trial.shape[0] == EXPECTED_SAMPLES_PER_TRIAL
 
-    #Store all held-out decisions
-    all_correct_predictions = []
-    expected_decisions_per_trial = (
-        TRIAL_DURATION_SECONDS // BASELINE_WINDOW_S
-    )
+        prepared_trials.append((X_trial, envelopes_trial, attended_column))
 
-    #Leave-one-trial-out cross-validation
-    for test_trial_index in range(N_TRIALS):
-        fold_accuracy, correct_predictions = evaluate_fold(
-            prepared_trials,
-            test_trial_index,
+    fold_results = []
+    decision_results = []
+
+    for test_trial_index in range(n_trials):
+        (reconstructed_envelope, test_speech_envelopes, true_attended_column) = reconstruct_fold(prepared_trials, test_trial_index)
+
+        assert reconstructed_envelope.shape == (EXPECTED_SAMPLES_PER_TRIAL,)
+        assert test_speech_envelopes.shape == (EXPECTED_SAMPLES_PER_TRIAL, 2)
+
+        results_by_window = evaluate_multiple_windows(
+            reconstructed_envelope,
+            test_speech_envelopes,
+            true_attended_column,
             fs,
-            decision_window_seconds=BASELINE_WINDOW_S
-        )
-        
-        assert len(correct_predictions) == expected_decisions_per_trial
-
-        all_correct_predictions.extend(correct_predictions)
-
-        print(
-            f"  Fold {test_trial_index + 1}: "
-            f"{fold_accuracy * 100:.2f}%"
+            decision_window_seconds,
+            legacy_behavior = False
         )
 
-    expected_total_decisions = (N_TRIALS * expected_decisions_per_trial)
+        legacy_results = evaluate_reconstruction(
+            reconstructed_envelope,
+            test_speech_envelopes,
+            true_attended_column,
+            fs,
+            decision_window_seconds = BASELINE_WINDOW_S,
+            legacy_behavior = True
+        )
 
-    assert len(all_correct_predictions) == expected_total_decisions
+        for window_s, results in results_by_window.items():
 
-    subject_accuracy = float(
-        np.mean(all_correct_predictions)
-    )
+            correct_predictions = np.asarray(
+                results["correct_predictions"],
+                dtype=bool
+            )
 
-    return {
-        "subject": subject_number,
-        "model": "linear",
-        "montage": "full around ear",
-        "channel_count": len(AROUND_EAR_NAMES),
-        "decision_window_s": BASELINE_WINDOW_S,
-        "preprocessing": "published_preprocessed + montage CAR + Frobenius",
-        "correct_decisions": int(sum(all_correct_predictions)),
-        "total_decisions": len(all_correct_predictions),
-        "accuracy": subject_accuracy
-    }
+            predicted_speakers = np.asarray(
+                results["predicted_speakers"]
+            )
 
+            correlation_margins = np.asarray(
+                results["correlation_margins"]
+            )
+
+            n_decisions = len(correct_predictions)
+
+            expected_decisions = (
+                EXPECTED_SAMPLES_PER_TRIAL
+                // int(window_s * fs)
+            )
+
+            assert n_decisions == expected_decisions
+            assert len(predicted_speakers) == n_decisions
+            assert len(correlation_margins) == n_decisions
+
+            correct_decisions = int(
+                np.sum(correct_predictions)
+            )
+
+            undecided_decisions = int(
+                np.sum(predicted_speakers == -1)
+            )
+
+            fold_results.append({
+                "subject": subject_number,
+                "outer_fold": test_trial_index + 1,
+                "model": "linear",
+                "montage": "full_around_ear",
+                "channel_count": len(selected_channel_names),
+                "decision_window_s": window_s,
+                "preprocessing": (
+                    "published_preprocessed + montage CAR + Frobenius"
+                ),
+                "correct_decisions": correct_decisions,
+                "total_decisions": n_decisions,
+                "undecided_decisions": undecided_decisions,
+                "accuracy": correct_decisions / n_decisions,
+                "legacy_60s_accuracy": (
+                    legacy_results["accuracy"]
+                    if window_s == BASELINE_WINDOW_S
+                    else np.nan
+                )
+            })
+
+            for decision_index in range(n_decisions):
+
+                decision_results.append({
+                    "subject": subject_number,
+                    "outer_fold": test_trial_index + 1,
+                    "model": "linear",
+                    "montage": "full_around_ear",
+                    "channel_count": len(selected_channel_names),
+                    "decision_window_s": window_s,
+                    "decision_index": decision_index,
+                    "window_start_s": decision_index * window_s,
+                    "attended_speaker": true_attended_column,
+                    "predicted_speaker": int(
+                        predicted_speakers[decision_index]
+                    ),
+                    "correct": int(
+                        correct_predictions[decision_index]
+                    ),
+                    "correlation_margin": float(
+                        correlation_margins[decision_index]
+                    )
+                })
+
+    return fold_results, decision_results
 
 def main():
-
-    # Allow a single-participant pilot or the full dataset
     parser = argparse.ArgumentParser()
 
-    parser.add_argument(
-        "--subject",
-        type=int,
-        choices=range(1, N_SUBJECTS + 1),
-        default=None
-    )
+    parser.add_argument("--subject", type = int, choices = range(1, N_SUBJECTS + 1), default = None)
 
     args = parser.parse_args()
 
     if args.subject is None:
-
-        subjects = range(1, N_SUBJECTS + 1)
-
-        filename = "around_ear_linear_aad_preprocessed.csv"
-
+        subject_numbers= range(1, N_SUBJECTS + 1)
     else:
+        subject_numbers = [args.subject]
 
-        subjects = [args.subject]
+    all_fold_results = []
+    all_decision_results = []
 
-        filename = (
-            f"around_ear_linear_aad_preprocessed_"
-            f"subject{args.subject:02d}.csv"
-        )
+    assert len(AROUND_EAR_NAMES) == 19
 
-    baseline_results = []
+    for subject_number in subject_numbers:
+        print(f"\nRunning Subject {subject_number}")
 
-    for subject_number in subjects:
+        fold_results, decision_results = evaluate_subject(
+            subject_number = subject_number, 
+            selected_channel_names = AROUND_EAR_NAMES,
+            decision_window_seconds=BASELINE_EVALUATION_WINDOWS_S
+            )
 
-        print(f"\nEvaluating Subject {subject_number}")
+        all_fold_results.extend(fold_results)
+        all_decision_results.extend(decision_results)
 
-        result = evaluate_subject(subject_number)
-
-        baseline_results.append(result)
+        subject_fold_df = pd.DataFrame(fold_results)
 
         print(
-            f"Subject {subject_number} accuracy: "
-            f"{result['accuracy'] * 100:.2f}%"
+            subject_fold_df
+            .groupby("decision_window_s")["accuracy"]
+            .mean()
+            .mul(100)
+            .round(2)
+            .to_string()
         )
 
-    baseline_results_df = pd.DataFrame(baseline_results)
+    fold_df = pd.DataFrame(all_fold_results)
+    decision_df = pd.DataFrame(all_decision_results)
 
-    output_dir = RESULTS_DIR / "baseline"
+    grouping_columns = [
+        "subject",
+        "model",
+        "montage",
+        "channel_count",
+        "decision_window_s",
+        "preprocessing"
+    ]
+
+    subject_df = (
+        fold_df
+        .groupby(grouping_columns, as_index=False)
+        .agg(
+            correct_decisions=("correct_decisions", "sum"),
+            total_decisions=("total_decisions", "sum"),
+            undecided_decisions=("undecided_decisions", "sum")
+        )
+    )
+
+    subject_df["accuracy"] = (
+        subject_df["correct_decisions"]
+        / subject_df["total_decisions"]
+    )
+
+    n_subjects_run = len(subject_numbers)
+    n_windows = len(BASELINE_EVALUATION_WINDOWS_S)
+
+    assert len(subject_df) == n_subjects_run * n_windows
+
+    assert len(fold_df) == (
+        n_subjects_run * N_TRIALS * n_windows
+    )
+
+    assert len(decision_df) == (
+        fold_df["total_decisions"].sum()
+    )
+
+    assert subject_df["accuracy"].between(0, 1).all()
+
+    assert (
+        subject_df["correct_decisions"]
+        <= subject_df["total_decisions"]
+    ).all()
+
+    assert (
+        subject_df["undecided_decisions"]
+        <= subject_df["total_decisions"]
+    ).all()
+
+    output_dir = (
+        RESULTS_DIR
+        / "baseline"
+        / "multiwindow"
+    )
+
+    if args.subject is not None:
+        output_dir = (
+            output_dir
+            / f"pilot_subject_{args.subject:02d}"
+        )
 
     output_dir.mkdir(
         parents=True,
         exist_ok=True
     )
 
-    output_path = output_dir / filename
-
-    baseline_results_df.to_csv(
-        output_path,
+    subject_df.to_csv(
+        output_dir / "around_ear_linear_baseline_subjects.csv",
         index=False
     )
 
-    print("\nBaseline results saved to:", output_path)
-
-    mean_accuracy = baseline_results_df["accuracy"].mean()
-
-    print(
-        f"Mean {BASELINE_WINDOW_S}-second AAD accuracy: "
-        f"{mean_accuracy * 100:.2f}%"
+    fold_df.to_csv(
+        output_dir / "around_ear_linear_baseline_folds.csv",
+        index=False
     )
 
-    if args.subject is None:
+    decision_df.to_csv(
+        output_dir / "around_ear_linear_baseline_decisions.csv",
+        index=False
+    )
 
-        print("Published Ear-SAAD benchmark: approximately 67.2%")
+    group_summary = (
+        subject_df
+        .groupby("decision_window_s")["accuracy"]
+        .agg(["mean", "std", "sem", "count"])
+    )
+
+    print("\nMean participant accuracy:")
+
+    for window_s, row in group_summary.iterrows():
 
         print(
-            f"Difference from published benchmark: "
-            f"{mean_accuracy * 100 - 67.2:+.2f} percentage points"
+            f"{window_s} s | "
+            f"Accuracy: {row['mean'] * 100:.2f}% | "
+            f"N: {int(row['count'])}"
         )
 
+    primary_accuracy = group_summary.loc[
+        PRIMARY_WINDOW_S, "mean"
+    ]
+
+    print(
+        f"\nPrimary {PRIMARY_WINDOW_S}-second accuracy: "
+        f"{primary_accuracy * 100:.2f}%"
+    )
+
+    legacy_subject_accuracies = (
+        fold_df[
+            fold_df["decision_window_s"] == BASELINE_WINDOW_S
+        ]
+        .groupby("subject")["legacy_60s_accuracy"]
+        .mean()
+    )
+
+    print(
+        "\nHistorical-policy 60-second accuracy: "
+        f"{legacy_subject_accuracies.mean() * 100:.2f}%"
+    )
+
+    print(f"\nResults saved to: {output_dir}")
 
 if __name__ == "__main__":
     main()
+
+    
