@@ -1,0 +1,2 @@
+subject,outer,validation,channels,model,seed,epochs,rate,params,train_r,val_r,acc2,seconds
+1,1,6,cEL1;cEL5;cEL8;cER4,linear,,,,36,,0.01725842024245974,0.5166666666666667,0.07687889999999697

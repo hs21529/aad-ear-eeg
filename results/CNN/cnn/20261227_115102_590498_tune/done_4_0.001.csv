@@ -1,0 +1,2 @@
+validation,train_probe,seed,rate,seconds,epochs_run,epoch,train_probe_r,train_probe_acc2,val_r,val_acc2
+4,2,2140,0.001,9.957888099999991,6,1,0.018343484048480508,0.52,0.006164061804262644,0.5466666666666666

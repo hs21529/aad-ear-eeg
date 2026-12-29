@@ -1,0 +1,2 @@
+subject,outer_fold,channels,budget,mode,seed,selected_channels,torch,signature,F1,D,F2
+1,1,19,high,smoke,2026,cEL1;cEL2;cEL3;cEL4;cEL5;cEL6;cEL7;cEL8;cEL9;cER1;cER2;cER3;cER4;cER5;cER6;cER7;cER8;cER9;cER10,2.5.1+cpu,40c73d5e90d7cea972d4907c7a83991ccc162ecfc3471e555eba36b906ac983c,8,8,64
