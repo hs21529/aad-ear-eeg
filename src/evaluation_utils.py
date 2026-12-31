@@ -117,7 +117,7 @@ def evaluate_reconstruction(reconstructed_envelope, speech_envelopes, attended_c
         "accuracy": accuracy,
         "correct_predictions": correct_predictions,
         "predicted_speakers": predicted_speakers,
-        "attended_correlations": attended_correlation,
+        "attended_correlations": attended_correlations,
         "unattended_correlations": unattended_correlations,
         "correlation_margins": correlation_margins,
         "valid_predictions": valid_predictions,

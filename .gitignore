@@ -242,3 +242,21 @@ Desktop.ini
 
 # VS Code local settings
 .vscode/
+
+# Root distribution bundles and local recovery copy
+/earabc.zip
+/eard.zip
+/eard34.zip
+/eard5.zip
+/eard6.zip
+/earscale.zip
+/D6_recovery.zip
+
+# Generated features and intermediate caches
+/results/earabc/*/b/cache/
+/results/eare/**/cache/
+/results/earf/**/cache/
+
+# Temporary log directory files (bytecode and *.log covered above)
+/logs/*.tmp
+/logs/*.out
